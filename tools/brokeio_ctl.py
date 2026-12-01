@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Optional, Tuple
 
 VENDOR_ID = 0x1D50
 PRODUCT_ID_GAMEPAD = 0x6181
@@ -119,7 +120,7 @@ def hidiocgfeature(length: int) -> int:
     return _ioc(3, "H", 0x07, length)
 
 
-def find_brokeio_hidraw() -> str | None:
+def find_brokeio_hidraw() -> Optional[str]:
     """Locate the /dev/hidrawX node matching brokeIO Gamepad VID:PID."""
     target_hex = f"{VENDOR_ID:08X}:{PRODUCT_ID_GAMEPAD:08X}"
     for sys_path in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
@@ -127,7 +128,8 @@ def find_brokeio_hidraw() -> str | None:
         if not os.path.isfile(uevent_path):
             continue
         try:
-            content = open(uevent_path, "r", encoding="utf-8", errors="ignore").read()
+            with open(uevent_path, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
         except OSError:
             continue
         for line in content.splitlines():
@@ -187,10 +189,10 @@ def unpack_status(payload: bytes) -> dict:
 
 def pack_set_config(
     *,
-    input_mode: int | None = None,
-    swap_pad_lights: int | None = None,
-    debounce_press_ms: int | None = None,
-    debounce_release_ms: int | None = None,
+    input_mode: Optional[int] = None,
+    swap_pad_lights: Optional[int] = None,
+    debounce_press_ms: Optional[int] = None,
+    debounce_release_ms: Optional[int] = None,
     save_flash: bool = False,
     reboot_on_mode_change: bool = False,
 ) -> bytes:
@@ -201,7 +203,7 @@ def pack_set_config(
     if reboot_on_mode_change:
         flags |= CFG_FLAG_REBOOT_MODE
 
-    def _u8_opt(val: int | None, hi: int, name: str) -> int:
+    def _u8_opt(val: Optional[int], hi: int, name: str) -> int:
         if val is None:
             return 0xFF
         if not (0 <= val <= hi):
@@ -241,7 +243,7 @@ def set_feature(fd: int, payload: bytes) -> None:
     fcntl.ioctl(fd, hidiocsfeature(len(buf)), buf)
 
 
-def open_device(device_path: str | None) -> tuple[int, str]:
+def open_device(device_path: Optional[str]) -> Tuple[int, str]:
     path = device_path or find_brokeio_hidraw()
     if not path:
         raise RuntimeError(
@@ -314,7 +316,7 @@ def cmd_sensors(fd: int, device_path: str, interval_ms: int, piu_labels: bool) -
         print("\nStopped.")
 
 
-def _find_rpi_rp2_mount() -> str | None:
+def _find_rpi_rp2_mount() -> Optional[str]:
     try:
         with open("/proc/mounts", "r", encoding="utf-8") as f:
             for line in f:
@@ -326,7 +328,7 @@ def _find_rpi_rp2_mount() -> str | None:
     return None
 
 
-def cmd_flash(device_path: str | None, uf2_path: str, mount_dir: str | None, timeout_sec: float) -> None:
+def cmd_flash(device_path: Optional[str], uf2_path: str, mount_dir: Optional[str], timeout_sec: float) -> None:
     if not os.path.isfile(uf2_path):
         raise FileNotFoundError(f"UF2 file not found: {uf2_path}")
 
