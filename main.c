@@ -230,8 +230,8 @@ void input_task() {
             config_mode = false;
             // save changes for mode to flash memory and reset device!
             write_input_mode(input_mode_tmp);
-            // enable watchdog and enter infinite loop to reset
-            watchdog_enable(1, 1);
+            // trigger intentional reboot (clears watchdog scratch magic so it is not flagged as a hang)
+            watchdog_reboot(0, 0, 1);
             while(1);
         }
         config_switched = false;
@@ -241,6 +241,8 @@ void input_task() {
 
     // enter usb bootloader mode (be careful using in production!)
     if ((config_mode || ALWAYS_BOOTLOADER) && !input.p2_ul && !input.p2_ur && !input.p2_dr) {
+        // Disable watchdog before entering BOOTSEL so it does not reset out of USB bootloader
+        watchdog_disable();
         uint32_t all_off = 0;
         lights_send(&all_off);
         reset_usb_boot(0, 0);
@@ -603,7 +605,7 @@ int main() {
 
     tusb_init();
 
-    watchdog_reboot_flag = watchdog_caused_reboot();
+    watchdog_reboot_flag = watchdog_enable_caused_reboot();
     watchdog_enable(WATCHDOG_TIMEOUT_MS, 1);
 
     #ifdef BENCHMARK
