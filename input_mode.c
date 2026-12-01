@@ -71,7 +71,9 @@ void write_config(const mutable_config_t* new_config) {
     mutable_config_t sanitized = *new_config;
     sanitize_config(&sanitized);
 
-    if (memcmp(&config, &sanitized, sizeof(mutable_config_t)) == 0) {
+    // Compare against flash directly (RAM config may already hold unsaved updates from update_config_ram)
+    if (memcmp((const void *)(XIP_BASE + INPUT_MODE_OFFSET), &sanitized, sizeof(mutable_config_t)) == 0) {
+        memcpy(&config, &sanitized, sizeof(mutable_config_t));
         return;
     }
 
