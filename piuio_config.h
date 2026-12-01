@@ -68,6 +68,10 @@
 // threshold in ms to hold SERVICE button to enter mode select (settings menu)
 #define SETTINGS_THRESHOLD 2000
 
+// safety timeouts (milliseconds)
+#define COIN_COUNTER_MAX_ON_MS 250
+#define WATCHDOG_TIMEOUT_MS    1000
+
 // these PIDs are granted by Openmoko! they are not used for PIUIO/LXIO modes
 // https://github.com/openmoko/openmoko-usb-oui
 #define VENDOR_ID               0x1D50

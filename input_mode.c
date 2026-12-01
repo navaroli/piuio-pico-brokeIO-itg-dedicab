@@ -5,6 +5,7 @@
 /**********************************************************/
 
 #include "input_mode.h"
+#include "hardware/watchdog.h"
 
 int get_input_mode() {
     #if defined(ALWAYS_DEFAULT_INPUT_MODE)
@@ -34,6 +35,9 @@ void write_input_mode(uint8_t value) {
     // this sets the first value in the array and the rest should be 0
     uint8_t buf[FLASH_PAGE_SIZE] = {value};
 
+    // feed watchdog before disabling interrupts for flash erase/program
+    watchdog_update();
+
     // disabling interrupts is required before writing to flash!
     uint32_t ints = save_and_disable_interrupts();
 
@@ -43,5 +47,6 @@ void write_input_mode(uint8_t value) {
 
     // we can restore interrupts afterwards
     restore_interrupts(ints);
+    watchdog_update();
     #endif
 };

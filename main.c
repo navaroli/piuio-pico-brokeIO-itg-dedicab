@@ -55,6 +55,8 @@ int input_mode_tmp = -1;
 
 bool config_mode = false;
 bool config_switched = false;
+bool watchdog_reboot_flag = false;
+bool coin_guard_tripped = false;
 
 // set pad lights based on whether an arrow is pressed or not, bypassing the host
 // automatically enabled for all modes besides PIUIO and LXIO
@@ -239,6 +241,8 @@ void input_task() {
 
     // enter usb bootloader mode (be careful using in production!)
     if ((config_mode || ALWAYS_BOOTLOADER) && !input.p2_ul && !input.p2_ur && !input.p2_dr) {
+        uint32_t all_off = 0;
+        lights_send(&all_off);
         reset_usb_boot(0, 0);
     }
 
@@ -364,6 +368,22 @@ void lights_task() {
         SETBIT(buf, LATCH_ALWAYS_ON);
         // CLRBIT(buf, LATCH_COIN_COUNTER);
         SETBIT(buf, LATCH_JAMMA_LED);
+    }
+
+    // Safety guard: never allow LATCH_COIN_COUNTER to stay energized longer than COIN_COUNTER_MAX_ON_MS
+    static bool coin_counter_active = false;
+    static uint32_t coin_counter_start_ms = 0;
+    if (GETBIT(buf, LATCH_COIN_COUNTER)) {
+        uint32_t now_ms = board_millis();
+        if (!coin_counter_active) {
+            coin_counter_active = true;
+            coin_counter_start_ms = now_ms;
+        } else if ((now_ms - coin_counter_start_ms) >= COIN_COUNTER_MAX_ON_MS) {
+            CLRBIT(buf, LATCH_COIN_COUNTER);
+            coin_guard_tripped = true;
+        }
+    } else {
+        coin_counter_active = false;
     }
 
     lights_send(&buf);
@@ -583,12 +603,16 @@ int main() {
 
     tusb_init();
 
+    watchdog_reboot_flag = watchdog_caused_reboot();
+    watchdog_enable(WATCHDOG_TIMEOUT_MS, 1);
+
     #ifdef BENCHMARK
     uint8_t loop_toggle = 0x00;
     #endif
 
     // Main loop
     while (true) {
+        watchdog_update();
 
         #ifdef BENCHMARK
         // every loop, toggle the benchmark pin
@@ -612,6 +636,22 @@ int main() {
 
 
 // ------------ tinyusb callbacks ------------
+
+static void reset_host_lights() {
+    memset(lights.data, 0, sizeof(lights.data));
+    if (input_mode != INPUT_MODE_PIUIO && input_mode != INPUT_MODE_LXIO) {
+        direct_lights = true;
+    }
+}
+
+void tud_umount_cb(void) {
+    reset_host_lights();
+}
+
+void tud_suspend_cb(bool remote_wakeup_en) {
+    (void)remote_wakeup_en;
+    reset_host_lights();
+}
 
 const usbd_class_driver_t *usbd_app_driver_get_cb(uint8_t *driver_count)
 {
