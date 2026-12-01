@@ -248,8 +248,8 @@ void input_task() {
 
 void config_mode_led_update(uint32_t* buf) {
     uint32_t time = board_millis();
-    uint8_t blink_count = (time / SERVICE_BLINK_INTERVAL) % (input_mode + 1);
-    // blink for BLINK_LENGTH every BLINK_INTERVAL ms for input_mode times on the cab, but blink constantly for pad
+    uint8_t blink_count = (time / SERVICE_BLINK_INTERVAL) % (input_mode_tmp + 2);
+    // blink for BLINK_LENGTH every BLINK_INTERVAL ms for (input_mode_tmp + 1) times on the cab,
     // then leave an empty spot at the end to separate the next blinking cycle
     bool pad_state = (time % SERVICE_BLINK_INTERVAL <= SERVICE_BLINK_LENGTH);
     bool state = (blink_count <= input_mode_tmp) && pad_state;
@@ -411,34 +411,57 @@ void send_report(void *report, uint16_t report_size) {
 // returns size, sets pointer to report pointer
 // we need double pointers to ensure that we change the address of void*
 // and that this change persists outside this function
-uint16_t get_report(void** report) {
+uint16_t get_report_for_input(void** report, struct inputArray* in, struct inputArray* in_mux) {
     switch (input_mode) {
         case INPUT_MODE_GAMEPAD:
-            return hid_get_report((HIDReport**)report, &input);
+            return hid_get_report((HIDReport**)report, in);
 
         case INPUT_MODE_LXIO:
-            return lxio_get_report((uint8_t**)report, &input, input_mux);
+            return lxio_get_report((uint8_t**)report, in, in_mux);
 
         case INPUT_MODE_KEYBOARD:
-            return keyboard_get_report((KeyboardReport**)report, &input);
+            return keyboard_get_report((KeyboardReport**)report, in);
 
         case INPUT_MODE_XINPUT:
-            return xinput_get_report((XInputReport**)report, &input);
+            return xinput_get_report((XInputReport**)report, in);
 
         case INPUT_MODE_SWITCH:
-            return switch_get_report((SwitchReport**)report, &input, q_toggle, jamma_w, jamma_x, jamma_y, jamma_z);
+            return switch_get_report((SwitchReport**)report, in, q_toggle, jamma_w, jamma_x, jamma_y, jamma_z);
 
         case INPUT_MODE_GAMECUBE:
-            return gamecube_get_report((GameCubeReport**)report, &input, &last_input, q_toggle, jamma_w, jamma_x, jamma_y, jamma_z);
+            return gamecube_get_report((GameCubeReport**)report, in, &last_input, q_toggle, jamma_w, jamma_x, jamma_y, jamma_z);
 
         default:
             return 0;
     }
 }
 
+uint16_t get_report(void** report) {
+    return get_report_for_input(report, &input, input_mux);
+}
+
 void hid_task() {
-    if (config_mode || input_mode == INPUT_MODE_PIUIO)
+    if (input_mode == INPUT_MODE_PIUIO)
         return;
+
+    if (config_mode) {
+        // Send an all-released report so the held SERVICE button does not stay stuck on the host
+        if (input_mode != INPUT_MODE_SERIAL) {
+            static struct inputArray off_input = {
+                .data = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
+            };
+            static struct inputArray off_mux[MUX_COUNT];
+            static bool off_mux_init = false;
+            if (!off_mux_init) {
+                memset(off_mux, 0xFF, sizeof(off_mux));
+                off_mux_init = true;
+            }
+            void* report = NULL;
+            uint16_t size = get_report_for_input(&report, &off_input, off_mux);
+            send_report(report, size);
+        }
+        return;
+    }
 
     // move to cdc_task
     if (input_mode == INPUT_MODE_SERIAL) {
@@ -645,11 +668,12 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_requ
                     }
                     #endif
 
-                    // if in config mode, make sure that we turn all inputs off or inputs will get stuck!
-                    if (config_mode)
-                        return tud_control_xfer(rhport, request, (void *)all_inputs_off, sizeof(input.data));
-                    if (stage == CONTROL_STAGE_SETUP)
+                    if (stage == CONTROL_STAGE_SETUP) {
+                        // if in config mode, make sure that we turn all inputs off or inputs will get stuck!
+                        if (config_mode)
+                            return tud_control_xfer(rhport, request, (void *)all_inputs_off, sizeof(input.data));
                         return tud_control_xfer(rhport, request, (void *)&input.data, sizeof(input.data));
+                    }
                     if (stage == CONTROL_STAGE_DATA || stage == CONTROL_STAGE_ACK)
                         return true;
                 default:
