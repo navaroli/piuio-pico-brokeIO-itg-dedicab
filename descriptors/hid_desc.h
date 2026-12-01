@@ -51,7 +51,7 @@ static const uint8_t hid_device_descriptor[] =
         0x00, 0x01,                          // bcdDevice
         1,                                  // iManufacturer
         2,                                  // iProduct
-        0,                                  // iSerialNumber
+        3,                                  // iSerialNumber (RP2040 unique board ID)
         1                                  // bNumConfigurations
 };
 

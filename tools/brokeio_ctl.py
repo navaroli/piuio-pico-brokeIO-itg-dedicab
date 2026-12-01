@@ -243,6 +243,64 @@ def set_feature(fd: int, payload: bytes) -> None:
     fcntl.ioctl(fd, hidiocsfeature(len(buf)), buf)
 
 
+def read_hidraw_serial(
+    device_path: str, *, sys_hidraw_root: str = "/sys/class/hidraw"
+) -> Optional[str]:
+    """Read the USB iSerial string for a /dev/hidrawX node via Linux sysfs."""
+    dev_name = os.path.basename(device_path)
+    if not dev_name:
+        return None
+    dev_dir = os.path.join(sys_hidraw_root, dev_name, "device")
+
+    # 1. Check HID_UNIQ in hidraw device uevent (set by usbhid when iSerial is present).
+    uevent_path = os.path.join(dev_dir, "uevent")
+    if os.path.isfile(uevent_path):
+        try:
+            with open(uevent_path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if line.startswith("HID_UNIQ="):
+                        uniq = line.split("=", 1)[1].strip()
+                        if uniq:
+                            return uniq
+        except OSError:
+            pass
+
+    # 2. Walk up parent sysfs directories from the resolved device path to find the USB
+    #    device node matching brokeIO's VID, and read its `serial` attribute only if present.
+    #    Never fall back to a parent USB hub/controller (e.g. root hub PCI address 0000:00:14.0).
+    try:
+        cur = os.path.realpath(dev_dir)
+    except OSError:
+        return None
+
+    target_vid = f"{VENDOR_ID:04x}"
+    for _ in range(6):
+        vid_path = os.path.join(cur, "idVendor")
+        if os.path.isfile(vid_path):
+            try:
+                with open(vid_path, "r", encoding="utf-8", errors="ignore") as vf:
+                    vid = vf.read().strip().lower()
+            except OSError:
+                vid = ""
+            if vid == target_vid:
+                serial_path = os.path.join(cur, "serial")
+                if os.path.isfile(serial_path):
+                    try:
+                        with open(serial_path, "r", encoding="utf-8", errors="ignore") as f:
+                            val = f.read().strip()
+                    except OSError:
+                        val = ""
+                    return val or None
+                # Found the brokeIO USB device node itself, and it exposes no iSerial.
+                return None
+        parent = os.path.dirname(cur)
+        if not parent or parent == cur:
+            break
+        cur = parent
+
+    return None
+
+
 def open_device(device_path: Optional[str]) -> Tuple[int, str]:
     path = device_path or find_brokeio_hidraw()
     if not path:
@@ -253,14 +311,24 @@ def open_device(device_path: Optional[str]) -> Tuple[int, str]:
     return fd, path
 
 
-def print_status(st: dict, device_path: str, as_json: bool = False) -> None:
+def print_status(
+    st: dict,
+    device_path: str,
+    as_json: bool = False,
+    serial: Optional[str] = None,
+) -> None:
+    if serial is None:
+        serial = read_hidraw_serial(device_path)
     if as_json:
         out = {k: v for k, v in st.items() if k not in ("raw_mux", "db_mux", "global_raw")}
         out["device"] = device_path
+        out["serial"] = serial
         print(json.dumps(out, indent=2))
         return
 
     print(f"Device:           {device_path}")
+    if serial:
+        print(f"Serial:           {serial}")
     print(f"Firmware:         v{st['firmware_version']} (proto v{st['protocol_version']})")
     print(f"Input Mode:       {st['input_mode_name']} ({st['input_mode']})")
     print(f"Swap Pad Lights:  {'ON' if st['swap_pad_lights'] else 'OFF'}")
@@ -451,7 +519,49 @@ def _self_test() -> None:
     # Verify Linux ioctl numbers for 65-byte Feature Report buffer
     assert hidiocsfeature(65) == 0xC0414806
     assert hidiocgfeature(65) == 0xC0414807
-    print("Self-test passed (64-byte status struct, commands, and Linux hidraw ioctl numbers verified).")
+
+    # Verify sysfs serial extraction (both HID_UNIQ and parent USB serial fallback)
+    with tempfile.TemporaryDirectory(prefix="brokeio_selftest_") as td:
+        hid_root = os.path.join(td, "hidraw")
+        # Case 1: HID_UNIQ present in uevent
+        u_dir = os.path.join(hid_root, "hidraw7", "device")
+        os.makedirs(u_dir, exist_ok=True)
+        with open(os.path.join(u_dir, "uevent"), "w", encoding="utf-8") as f:
+            f.write("HID_ID=0003:00001D50:00006181\nHID_UNIQ=E6614103E7345227\n")
+        assert read_hidraw_serial("/dev/hidraw7", sys_hidraw_root=hid_root) == "E6614103E7345227"
+
+        # Case 2: Blank HID_UNIQ -> walks up symlink to parent USB device serial
+        usb_dir = os.path.join(td, "usb1", "1-2")
+        iface_dir = os.path.join(usb_dir, "1-2:1.0", "0003:1D50:6181.0001")
+        os.makedirs(iface_dir, exist_ok=True)
+        with open(os.path.join(usb_dir, "idVendor"), "w", encoding="utf-8") as f:
+            f.write("1d50\n")
+        with open(os.path.join(usb_dir, "serial"), "w", encoding="utf-8") as f:
+            f.write("E661998877665544\n")
+        with open(os.path.join(iface_dir, "uevent"), "w", encoding="utf-8") as f:
+            f.write("HID_ID=0003:00001D50:00006181\nHID_UNIQ=\n")
+        os.makedirs(os.path.join(hid_root, "hidraw8"), exist_ok=True)
+        os.symlink(iface_dir, os.path.join(hid_root, "hidraw8", "device"))
+        assert read_hidraw_serial("/dev/hidraw8", sys_hidraw_root=hid_root) == "E661998877665544"
+
+        # Case 3: Device has no iSerial -> must NOT inherit parent USB root hub PCI address
+        hub_dir = os.path.join(td, "usb2")
+        noser_dev = os.path.join(hub_dir, "2-1")
+        noser_iface = os.path.join(noser_dev, "2-1:1.0", "0003:1D50:6181.0002")
+        os.makedirs(noser_iface, exist_ok=True)
+        with open(os.path.join(hub_dir, "idVendor"), "w", encoding="utf-8") as f:
+            f.write("1d6b\n")
+        with open(os.path.join(hub_dir, "serial"), "w", encoding="utf-8") as f:
+            f.write("0000:00:14.0\n")
+        with open(os.path.join(noser_dev, "idVendor"), "w", encoding="utf-8") as f:
+            f.write("1d50\n")
+        with open(os.path.join(noser_iface, "uevent"), "w", encoding="utf-8") as f:
+            f.write("HID_ID=0003:00001D50:00006181\nHID_UNIQ=\n")
+        os.makedirs(os.path.join(hid_root, "hidraw9"), exist_ok=True)
+        os.symlink(noser_iface, os.path.join(hid_root, "hidraw9", "device"))
+        assert read_hidraw_serial("/dev/hidraw9", sys_hidraw_root=hid_root) is None
+
+    print("Self-test passed (64-byte status struct, commands, sysfs serial, and Linux hidraw ioctl numbers verified).")
 
 
 def main() -> int:

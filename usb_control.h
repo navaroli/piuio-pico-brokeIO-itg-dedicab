@@ -14,7 +14,7 @@
 #define BROKEIO_CTL_PROTO_VERSION  1u
 #define BROKEIO_FW_VER_MAJOR       2u
 #define BROKEIO_FW_VER_MINOR       1u
-#define BROKEIO_FW_VER_PATCH       0u
+#define BROKEIO_FW_VER_PATCH       1u
 
 // Feature report command opcodes (byte 0 of SET_REPORT Feature payload)
 #define BROKEIO_CMD_SET_CONFIG        0x01u

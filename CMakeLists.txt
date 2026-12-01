@@ -35,6 +35,7 @@ target_link_libraries(piuio_pico
                       PUBLIC
                       pico_stdlib
                       pico_multicore
+                      pico_unique_id
                       tinyusb_board
                       tinyusb_device
                       hardware_pio
