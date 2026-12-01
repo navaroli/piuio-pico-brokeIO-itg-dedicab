@@ -5,6 +5,7 @@
 /**********************************************************/
 
 #include "input_mux4067.h"
+#include "input_mode.h"
 
 #include "bsp/board.h"
 
@@ -140,8 +141,9 @@ uint32_t mux4067_merged(uint32_t* vals) {
 void mux4067_debounce() {
     #if defined(DEBOUNCING)
     uint64_t current_ts = time_us_64();
-    uint64_t debounce_press_us = (uint64_t)DEBOUNCE_PRESS_TIME * 1000ull;
-    uint64_t debounce_release_us = (uint64_t)DEBOUNCE_RELEASE_TIME * 1000ull;
+    const mutable_config_t* cfg = get_config();
+    uint64_t debounce_press_us = (uint64_t)cfg->debounce_press_ms * 1000ull;
+    uint64_t debounce_release_us = (uint64_t)cfg->debounce_release_ms * 1000ull;
     uint32_t raw_merged = mux4067_merged(mux4067_vals);
     bool merged_hold = (merge_mux || config_mode);
     
