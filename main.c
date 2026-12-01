@@ -728,6 +728,7 @@ int main() {
             direct_lights = ctl_actions.direct_lights_val;
         }
         if (ctl_actions.reboot_bootsel) {
+            watchdog_disable();
             uint32_t all_off = 0;
             lights_send(&all_off);
             reset_usb_boot(0, 0);
@@ -735,7 +736,7 @@ int main() {
         if (ctl_actions.reboot_normal) {
             uint32_t all_off = 0;
             lights_send(&all_off);
-            watchdog_enable(1, 1);
+            watchdog_reboot(0, 0, 1);
             while (1);
         }
 

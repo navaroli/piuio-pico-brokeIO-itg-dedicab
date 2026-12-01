@@ -155,8 +155,8 @@ void usb_control_process_pending(brokeio_control_actions_t* actions) {
         mutable_config_t to_save = pending_flash_cfg;
         uint8_t active_mode = get_config()->input_mode;
         write_config(&to_save);
-        if (!pending_reboot_normal && to_save.input_mode != active_mode) {
-            // Keep active RAM input_mode aligned with currently enumerated USB descriptors
+        if (to_save.input_mode != active_mode) {
+            // Keep active RAM input_mode aligned with currently enumerated USB descriptors until reboot
             to_save.input_mode = active_mode;
             update_config_ram(&to_save);
         }
