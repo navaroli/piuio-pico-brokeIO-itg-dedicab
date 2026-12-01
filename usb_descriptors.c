@@ -13,6 +13,7 @@
  */
 
 #include "tusb.h"
+#include "pico/unique_id.h"
 #include "usb_descriptors.h"
 #include "input_mode.h"
 
@@ -222,7 +223,17 @@ uint16_t const* tud_descriptor_string_cb(uint8_t index, uint16_t langid)
 
         if ( !(index < desc_count) ) return NULL;
 
-        const char* str = string_desc_arr[index];
+        static char serial_str[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
+        const char* str;
+        if (get_config()->input_mode == INPUT_MODE_GAMEPAD && index == 3)
+        {
+            pico_get_unique_board_id_string(serial_str, sizeof(serial_str));
+            str = serial_str;
+        }
+        else
+        {
+            str = string_desc_arr[index];
+        }
 
         // Cap at max char
         chr_count = (uint8_t) strlen(str);
