@@ -23,13 +23,10 @@ The most notable improvements are in the software: brokeIO is capable of emulati
 - Nintendo GameCube Adapter
 - Serial CDC
 
-brokeIO is programmed with built-in debouncing and is very fast, to the point where I had to intentionally slow
+brokeIO is programmed with built-in microsecond-precision debouncing (default `5 ms` press / `15 ms` release) and is very fast, to the point where I had to intentionally slow
 it down...so you won't have to worry about slow polling issues due to the hardware.
 
-Currently, options besides mode changes (debouncing times, controller bindings, etc.)
-can be configured by recompiling and reflashing the firmware, which can be
-uploaded by copying it through a USB flash drive interface.
-There is no configuration tool yet, but I am working on one.
+In **Gamepad (DInput)** mode on Linux, debounce settings, 1P/2P pad light swap, input mode, live 40-sensor diagnostics, and remote BOOTSEL flashing can be controlled over USB using `tools/brokeio_ctl.py` without recompiling or opening the cabinet. Controller bindings and other compile-time options can still be customized by recompiling and reflashing the `.uf2` firmware.
 
 In terms of the hardware, brokeIO breaks out the card edge as well as the lights connectors located on the JAMMA PCB,
 allowing you to theoretically bypass the JAMMA PCB for a DIY setup.
@@ -89,6 +86,19 @@ called RPI-RP2 will show up on the host computer, and you can drag or copy the .
 will automatically upload and flash the brokeIO.
 
 If you accidentally enter the firmware uploading mode, resetting or unplugging/replugging the brokeIO will exit it.
+
+### Remote Configuration & Flashing (`tools/brokeio_ctl.py`)
+
+When the brokeIO is running in **Gamepad (DInput)** mode on Linux (with read/write permissions on `/dev/hidraw*`), you can manage it from a terminal or over SSH:
+
+- **Check status & config:** `python3 tools/brokeio_ctl.py status` (add `--json` for scripts)
+- **Live-tune debounce:** `python3 tools/brokeio_ctl.py set --debounce-press 5 --debounce-release 15 --save` (omit `--save` to test in RAM before writing flash)
+- **Toggle 1P/2P pad light swap & verify:** `python3 tools/brokeio_ctl.py set --swap 1 --save` followed by `python3 tools/brokeio_ctl.py sweep`
+- **40-sensor diagnostic viewer:** `python3 tools/brokeio_ctl.py sensors` (displays all 4 individual sensors per panel in real time without leaving Gamepad mode)
+- **Restore step-reactive direct lights:** `python3 tools/brokeio_ctl.py lights --direct`
+- **Remote UF2 flash:** `sudo python3 tools/brokeio_ctl.py flash build/piuio_pico.uf2` (sends the `BOOTSEL` command, waits for `RPI-RP2`, mounts, copies the `.uf2`, and verifies re-enumeration)
+
+The firmware also includes a `1000 ms` hardware watchdog (automatically recovers from hangs), a `250 ms` continuous-pulse safety cap on the mechanical coin counter coil, and automatic host-lights cleanup when USB is suspended or unmounted.
 
 ## Troubleshooting
 

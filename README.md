@@ -15,9 +15,36 @@ I haven't had time to update the video, but it at least shows the novelty.
 
 - Drop-in PIUIO replacement
 - Multiple USB modes: PIUIO, Gamepad (DInput), LXIO, Keyboard, XInput, Nintendo Switch
-- Built-in debouncing
-- 1000Hz polling rate (in theory)
-- Updatable through USB, no separate tool required
+- Built-in microsecond-precision debouncing (default `5 ms` press / `15 ms` release, runtime-configurable via USB HID)
+- 1000Hz polling rate
+- Hardware watchdog (`1000 ms`) and coin-counter coil safety cap (`250 ms` max continuous pulse)
+- Updatable through USB, including remote SSH flashing via `tools/brokeio_ctl.py` (in Gamepad mode)
+
+## USB Control Utility (`tools/brokeio_ctl.py`)
+
+When running in **Gamepad (DInput)** mode on Linux, [`tools/brokeio_ctl.py`](tools/brokeio_ctl.py) (zero-dependency Python 3 using `/dev/hidraw*` HID Feature Reports) can inspect and configure the board without recompiling or opening the cabinet:
+
+```bash
+# Query live firmware version, debounce settings, loop time, and watchdog/coin-guard flags
+python3 tools/brokeio_ctl.py status
+python3 tools/brokeio_ctl.py status --json
+
+# Live-tune debounce (RAM only for quick testing, or add --save to persist to RP2040 flash)
+python3 tools/brokeio_ctl.py set --debounce-press 3 --debounce-release 15
+python3 tools/brokeio_ctl.py set --debounce-press 5 --debounce-release 15 --save
+
+# Monitor all 4 individual sensors per panel (raw + debounced) while still in Gamepad mode
+python3 tools/brokeio_ctl.py sensors
+
+# Trigger 1P -> 2P pad light orientation sweep or restore direct step-reactive lights
+python3 tools/brokeio_ctl.py sweep
+python3 tools/brokeio_ctl.py lights --direct
+
+# Remote firmware update (reboots into RPI-RP2 BOOTSEL, mounts, flashes .uf2, verifies re-enumeration)
+sudo python3 tools/brokeio_ctl.py flash build/piuio_pico.uf2
+```
+
+> **First-time upgrade note:** Firmware v2.1.0 introduces a magic-header flash config struct (`0xB10C`) so debounce settings persist alongside `input_mode` and `swap_pad_lights`. When upgrading from older firmware, re-select your input mode (e.g. Gamepad) and 1P/2P pad light swap once in config mode; subsequent updates preserve all settings automatically.
 
 ## Disclaimers
 
