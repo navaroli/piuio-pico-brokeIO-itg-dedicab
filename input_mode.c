@@ -5,6 +5,7 @@
 /**********************************************************/
 
 #include "input_mode.h"
+#include "hardware/watchdog.h"
 #include <string.h>
 
 mutable_config_t config;
@@ -46,6 +47,9 @@ void write_config(const mutable_config_t* new_config) {
     uint8_t buf[FLASH_PAGE_SIZE] = {0};
     memcpy(buf, new_config, sizeof(mutable_config_t));
 
+    // feed watchdog before disabling interrupts for flash erase/program
+    watchdog_update();
+
     // disabling interrupts is required before writing to flash!
     uint32_t ints = save_and_disable_interrupts();
 
@@ -55,6 +59,7 @@ void write_config(const mutable_config_t* new_config) {
 
     // we can restore interrupts afterwards
     restore_interrupts(ints);
+    watchdog_update();
 
     // update cached config
     memcpy(&config, new_config, sizeof(mutable_config_t));
