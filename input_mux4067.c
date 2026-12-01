@@ -13,8 +13,8 @@ uint32_t mux4067_vals_db[MUX_COUNT] = {0};  // debounced
 
 // debouncing helper arrays
 uint32_t mux4067_vals_last[MUX_COUNT] = {0};
-uint32_t press_ts[MUX_COUNT][32] = {0};
-uint32_t release_ts[MUX_COUNT][32] = {0};
+uint64_t press_ts[MUX_COUNT][32] = {0};
+uint64_t release_ts[MUX_COUNT][32] = {0};
 
 extern bool merge_mux;
 extern bool config_mode;
@@ -139,14 +139,17 @@ uint32_t mux4067_merged(uint32_t* vals) {
 
 void mux4067_debounce() {
     #if defined(DEBOUNCING)
-    uint32_t current_ts = board_millis();
+    uint64_t current_ts = time_us_64();
+    uint64_t debounce_press_us = (uint64_t)DEBOUNCE_PRESS_TIME * 1000ull;
+    uint64_t debounce_release_us = (uint64_t)DEBOUNCE_RELEASE_TIME * 1000ull;
     uint32_t raw_merged = mux4067_merged(mux4067_vals);
     bool merged_hold = (merge_mux || config_mode);
     
     for (int mux = 0; mux < MUX_COUNT; mux++) {
         for (int i = 0; i < 32; i++) {
             uint32_t state = GETBIT(mux4067_vals[mux], i);
-            uint32_t eff_state = (merged_hold && GETBIT(mux4067_vals_db[mux], i))
+            uint32_t db_state = GETBIT(mux4067_vals_db[mux], i);
+            uint32_t eff_state = (merged_hold && db_state)
                                  ? GETBIT(raw_merged, i)
                                  : state;
             
@@ -157,10 +160,11 @@ void mux4067_debounce() {
                 } else {
                     release_ts[mux][i] = current_ts;
                 }
-            } else if (eff_state && (current_ts - press_ts[mux][i]) >= DEBOUNCE_PRESS_TIME) {
-                // check if the button has been held for debounce press time (5ms)
+            }
+
+            if (eff_state && !db_state && (current_ts - press_ts[mux][i]) >= debounce_press_us) {
                 SETBIT(mux4067_vals_db[mux], i);
-            } else if (!eff_state && (current_ts - release_ts[mux][i]) >= DEBOUNCE_RELEASE_TIME) {
+            } else if (!eff_state && db_state && (current_ts - release_ts[mux][i]) >= debounce_release_us) {
                 CLRBIT(mux4067_vals_db[mux], i);
             }
             SETORCLRBIT(mux4067_vals_last[mux], i, eff_state);
