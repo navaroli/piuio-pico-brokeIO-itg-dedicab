@@ -110,6 +110,14 @@ static const uint8_t hid_report_descriptor[] =
     // 0x0a, 0x21, 0x26,  //   Unknown
     // 0x95, 0x08,        //   REPORT_COUNT (8)
     // 0xb1, 0x02,        //   FEATURE (Data,Var,Abs)
+    // 64-byte feature report for runtime config, 40-sensor diagnostics, and remote bootloader
+    0x06, 0x00, 0xff,  //   USAGE_PAGE (Vendor Defined 0xFF00)
+    0x09, 0x01,        //   USAGE (Vendor Usage 1)
+    0x15, 0x00,        //   LOGICAL_MINIMUM (0)
+    0x26, 0xff, 0x00,  //   LOGICAL_MAXIMUM (255)
+    0x75, 0x08,        //   REPORT_SIZE (8)
+    0x95, 0x40,        //   REPORT_COUNT (64)
+    0xb1, 0x02,        //   FEATURE (Data,Var,Abs)
     0xc0               // END_COLLECTION
 };
 
@@ -121,7 +129,7 @@ static const uint8_t hid_hid_descriptor[] =
         0x00,                                 // bCountryCode
         0x01,                                 // bNumDescriptors
         0x22,                                 // bDescriptorType[0] (HID)
-        sizeof(hid_report_descriptor), 0x00, // wDescriptorLength[0] 90
+        LSB(sizeof(hid_report_descriptor)), MSB(sizeof(hid_report_descriptor)), // wDescriptorLength[0]
 };
 
 #define CONFIG1_DESC_SIZE        (9+9+9+7)
@@ -154,8 +162,8 @@ static const uint8_t hid_configuration_descriptor[] =
     0,                               // bCountryCode
     1,                               // bNumDescriptors
     0x22,                           // bDescriptorType
-    sizeof(hid_report_descriptor), // wDescriptorLength
-    0,
+    LSB(sizeof(hid_report_descriptor)), // wDescriptorLength
+    MSB(sizeof(hid_report_descriptor)),
         // endpoint descriptor, USB spec 9.6.6, page 269-271, Table 9-13
     7,                                // bLength
     5,                               // bDescriptorType

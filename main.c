@@ -24,6 +24,7 @@
 
 #include "input_mux4067.h"
 #include "lights_latch32.h"
+#include "usb_control.h"
 
 #include "reports/hid_report.h"
 #include "reports/keyboard_report.h"
@@ -54,6 +55,7 @@ bool config_mode = false;
 bool config_switched = false;
 bool swap_sweep_active = false;
 uint32_t last_swap_toggle_ts = 0;
+uint32_t last_loop_us = 0;
 
 mutable_config_t config_tmp;
 
@@ -415,6 +417,25 @@ void lights_task() {
         SETBIT(buf, LATCH_JAMMA_LED);
     }
 
+    // Allow on-demand pad orientation sweep via USB control even outside config_mode
+    if (!config_mode && swap_sweep_active) {
+        uint32_t time = board_millis();
+        if (time - last_swap_toggle_ts < 600u) {
+            static const uint8_t p1_ldur[4] = { LATCH_P1L_CENTER, LATCH_P1L_UPRIGHT, LATCH_P1L_UPLEFT, LATCH_P1L_DOWNLEFT };
+            static const uint8_t p2_ldur[4] = { LATCH_P2L_CENTER, LATCH_P2L_UPRIGHT, LATCH_P2L_UPLEFT, LATCH_P2L_DOWNLEFT };
+            uint32_t step = (time - last_swap_toggle_ts) / 75u;
+            bool second_pad = (step >= 4u);
+            const uint8_t* pad = (second_pad ^ (get_config()->swap_pad_lights != 0)) ? p2_ldur : p1_ldur;
+            for (int k = 0; k < 4; k++) {
+                CLRBIT(buf, p1_ldur[k]);
+                CLRBIT(buf, p2_ldur[k]);
+            }
+            SETBIT(buf, pad[step % 4u]);
+        } else {
+            swap_sweep_active = false;
+        }
+    }
+
     lights_send(&buf);
     
 
@@ -619,6 +640,7 @@ int main() {
 
     // Main loop
     while (true) {
+        uint32_t loop_start_us = time_us_32();
 
         #ifdef BENCHMARK
         // every loop, toggle the benchmark pin
@@ -629,12 +651,37 @@ int main() {
 
         tud_task(); // tinyusb device task
 
+        brokeio_control_actions_t ctl_actions;
+        usb_control_process_pending(&ctl_actions);
+        if (ctl_actions.trigger_sweep) {
+            last_swap_toggle_ts = board_millis();
+            swap_sweep_active = true;
+        }
+        if (ctl_actions.set_direct_lights) {
+            if (ctl_actions.direct_lights_val) {
+                memset(lights.data, 0, sizeof(lights.data));
+            }
+            direct_lights = ctl_actions.direct_lights_val;
+        }
+        if (ctl_actions.reboot_bootsel) {
+            uint32_t all_off = 0;
+            lights_send(&all_off);
+            reset_usb_boot(0, 0);
+        }
+        if (ctl_actions.reboot_normal) {
+            uint32_t all_off = 0;
+            lights_send(&all_off);
+            watchdog_enable(1, 1);
+            while (1);
+        }
+
         lights_task();  // update mux before reading in input
         input_task();
 
         hid_task();
 
         // uart_task();
+        last_loop_us = time_us_32() - loop_start_us;
     }
 
     return 0;
@@ -712,8 +759,15 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_requ
 
 uint16_t tud_hid_get_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t report_type, uint8_t *buffer, uint16_t reqlen)
 {
-    // TODO: Handle the correct report type, if required
     (void)itf;
+    (void)report_id;
+
+    if (report_type == HID_REPORT_TYPE_FEATURE && get_config()->input_mode == INPUT_MODE_GAMEPAD) {
+        uint8_t status_flags = 0;
+        if (direct_lights) status_flags |= BROKEIO_STATUS_DIRECT_LIGHTS;
+        if (config_mode)   status_flags |= BROKEIO_STATUS_CONFIG_MODE;
+        return usb_control_get_status(buffer, reqlen, status_flags, last_loop_us);
+    }
 
     if (config_mode || get_config()->input_mode == INPUT_MODE_PIUIO) return 0;
 
@@ -722,15 +776,24 @@ uint16_t tud_hid_get_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t
 
     if (size == 0 || report == NULL)
         return 0;
-        
+
+    if (size > reqlen)
+        size = reqlen;
+
     memcpy(buffer, report, size);
 
     return size;
 }
 
-// set_report needed here for HID lights and LXIO
+// set_report needed here for HID lights, LXIO, and control feature reports
 void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t report_type, uint8_t const* buffer, uint16_t bufsize) {
     (void) instance;
+    (void) report_id;
+
+    if (report_type == HID_REPORT_TYPE_FEATURE && get_config()->input_mode == INPUT_MODE_GAMEPAD) {
+        usb_control_handle_set(buffer, bufsize);
+        return;
+    }
 
     if (!config_mode) {
         if (get_config()->input_mode == INPUT_MODE_LXIO) {
