@@ -5,6 +5,7 @@
 /**********************************************************/
 
 #include "input_mux4067.h"
+#include "input_mode.h"
 
 #include "bsp/board.h"
 
@@ -137,6 +138,8 @@ uint32_t mux4067_merged(uint32_t* vals) {
 void mux4067_debounce() {
     #if defined(DEBOUNCING)
     uint32_t current_ts = board_millis();
+    uint32_t debounce_press = get_config()->debounce_press_ms;
+    uint32_t debounce_release = get_config()->debounce_release_ms;
     
     for (int mux = 0; mux < MUX_COUNT; mux++) {
         for (int i = 0; i < 32; i++) {
@@ -149,16 +152,16 @@ void mux4067_debounce() {
                 } else {
                     release_ts[mux][i] = current_ts;
                 }
-            } else if (state && (current_ts - press_ts[mux][i]) >= DEBOUNCE_PRESS_TIME) {
+            } else if (state && (current_ts - press_ts[mux][i]) >= debounce_press) {
                 // check if the button has been held for debounce time
                 SETBIT(mux4067_vals_db[mux], i); // set debounced button state
-            } else if (!state && (current_ts - release_ts[mux][i]) >= DEBOUNCE_RELEASE_TIME) {
+            } else if (!state && (current_ts - release_ts[mux][i]) >= debounce_release) {
                 CLRBIT(mux4067_vals_db[mux], i);
             }
         }
         mux4067_vals_last[mux] = mux4067_vals[mux]; // store current button state for next iteration
     }
     #else
-    memcpy(mux4067_vals_db, mux4067_vals, MUX_COUNT);
+    memcpy(mux4067_vals_db, mux4067_vals, sizeof(mux4067_vals));
     #endif
 }

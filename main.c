@@ -231,8 +231,7 @@ void input_task() {
     // if button held down long enough, enter or exit config mode
     if (config_switched && !input.service && current_ts - last_service_ts > SETTINGS_THRESHOLD && input.test) {
         if (!config_mode) {
-            config_tmp.input_mode = get_config()->input_mode;
-            config_tmp.swap_pad_lights = get_config()->swap_pad_lights;
+            config_tmp = *get_config();
             swap_sweep_active = false;
             config_mode = true;
         } else {
