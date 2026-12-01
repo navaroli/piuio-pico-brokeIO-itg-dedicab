@@ -102,10 +102,10 @@ static uint32_t ws2812_color[5] = {
 
 // helper defines
 
-#define GETBIT(port,bit) ((port) & (1 << (bit)))     // get value at bit
-#define SETBIT(port,bit) ((port) |= (1 << (bit)))    // set bit to 1
-#define CLRBIT(port,bit) ((port) &= ~(1 << (bit)))   // set bit to 0 (clear bit)
-#define SETORCLRBIT(port,bit,val) if (val) { SETBIT(port,bit); } else { CLRBIT(port,bit); }  // if true, set bit to 1, if false, clear bit to 0
+#define GETBIT(port,bit) ((port) & (1u << (bit)))     // get value at bit
+#define SETBIT(port,bit) ((port) |= (1u << (bit)))    // set bit to 1
+#define CLRBIT(port,bit) ((port) &= ~(1u << (bit)))   // set bit to 0 (clear bit)
+#define SETORCLRBIT(port,bit,val) do { if (val) { SETBIT(port,bit); } else { CLRBIT(port,bit); } } while (0)  // if true, set bit to 1, if false, clear bit to 0
 
 #define LSB(n) (n & 255)
 #define MSB(n) ((n >> 8) & 255)
