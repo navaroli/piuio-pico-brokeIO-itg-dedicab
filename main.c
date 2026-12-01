@@ -765,9 +765,10 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
             lxio_set_report(buffer, bufsize, &lights);
         } else if (get_config()->input_mode == INPUT_MODE_GAMECUBE) {
             // rumble
-        } else if (get_config()->input_mode == INPUT_MODE_GAMEPAD) {
-            direct_lights = false;
-            hid_set_report(buffer, bufsize, &lights);
+        } else if (get_config()->input_mode == INPUT_MODE_GAMEPAD && report_type != HID_REPORT_TYPE_FEATURE) {
+            if (hid_set_report(buffer, bufsize, &lights)) {
+                direct_lights = false;
+            }
         }
     }
 }

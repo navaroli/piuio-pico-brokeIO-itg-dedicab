@@ -201,30 +201,32 @@ static HIDOutputReport hidOutputReport = {
     .data = {0x00}
 };
 
-void hid_set_report(const uint8_t* buffer, uint16_t bufsize, struct lightsArray* lights) {
+bool hid_set_report(const uint8_t* buffer, uint16_t bufsize, struct lightsArray* lights) {
     if (bufsize == 16) {
         memcpy(hidOutputReport.data, buffer, bufsize);
 
-        lights->p1_ul_light = hidOutputReport.p1_ul_light;
-        lights->p1_ur_light = hidOutputReport.p1_ur_light;
-        lights->p1_cn_light = hidOutputReport.p1_cn_light;
-        lights->p1_dl_light = hidOutputReport.p1_dl_light;
-        lights->p1_dr_light = hidOutputReport.p1_dr_light;
+        lights->p1_ul_light = (hidOutputReport.p1_ul_light != 0);
+        lights->p1_ur_light = (hidOutputReport.p1_ur_light != 0);
+        lights->p1_cn_light = (hidOutputReport.p1_cn_light != 0);
+        lights->p1_dl_light = (hidOutputReport.p1_dl_light != 0);
+        lights->p1_dr_light = (hidOutputReport.p1_dr_light != 0);
 
-        lights->p2_ul_light = hidOutputReport.p2_ul_light;
-        lights->p2_ur_light = hidOutputReport.p2_ur_light;
-        lights->p2_cn_light = hidOutputReport.p2_cn_light;
-        lights->p2_dl_light = hidOutputReport.p2_dl_light;
-        lights->p2_dr_light = hidOutputReport.p2_dr_light;
+        lights->p2_ul_light = (hidOutputReport.p2_ul_light != 0);
+        lights->p2_ur_light = (hidOutputReport.p2_ur_light != 0);
+        lights->p2_cn_light = (hidOutputReport.p2_cn_light != 0);
+        lights->p2_dl_light = (hidOutputReport.p2_dl_light != 0);
+        lights->p2_dr_light = (hidOutputReport.p2_dr_light != 0);
 
-        lights->bass_light = hidOutputReport.bass_light;
-        lights->coin_pulse = hidOutputReport.coin_pulse;
+        lights->bass_light = (hidOutputReport.bass_light != 0);
+        lights->coin_pulse = (hidOutputReport.coin_pulse != 0);
 
-        lights->l1_halo = hidOutputReport.l1_halo;
-        lights->l2_halo = hidOutputReport.l2_halo;
-        lights->r1_halo = hidOutputReport.r1_halo;
-        lights->r2_halo = hidOutputReport.r2_halo;
+        lights->l1_halo = (hidOutputReport.l1_halo != 0);
+        lights->l2_halo = (hidOutputReport.l2_halo != 0);
+        lights->r1_halo = (hidOutputReport.r1_halo != 0);
+        lights->r2_halo = (hidOutputReport.r2_halo != 0);
+        return true;
     }
+    return false;
 }
 
 #endif
