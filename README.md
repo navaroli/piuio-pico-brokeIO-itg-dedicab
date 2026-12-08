@@ -1,8 +1,30 @@
 # piuio-pico (brokeIO edition - ITG Dedicab Support)
 
-This is a Pump it Up IO board (PIUIO) clone based on the RP2040 microcontroller.  This is compatible with both Pump It Up cabinets and In The Groove dedicabs.
+This is a Pump it Up IO board (PIUIO) clone based on the RP2040 microcontroller. This is compatible with both Pump It Up cabinets and In The Groove dedicabs.
 
-Note: This is a temporary repo - branches here are intended to be merged into https://github.com/sugoku/piuio-pico-brokeIO, and may change based on feedback in those PRs.
+Note: This is a temporary repo - branches here are intended to be merged into [sugoku/piuio-pico-brokeIO](https://github.com/sugoku/piuio-pico-brokeIO), and may change based on feedback in those PRs.
+
+## Fork Changes & Improvements (TL;DR)
+
+The default [`cabinet`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/cabinet) branch integrates all of the feature branches below on top of [`sugoku/piuio-pico-brokeIO`](https://github.com/sugoku/piuio-pico-brokeIO) (`main`).
+
+### Upstream PRs Open
+
+| Change | Branch | Upstream PR | Summary |
+| --- | --- | --- | --- |
+| **ITG dedicab menu buttons** | [`add-itg-button-board`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/add-itg-button-board) | [#4](https://github.com/sugoku/piuio-pico-brokeIO/pull/4) | Adds ITG dedicab menu button inputs (`Select`, `Menu Left`, `Menu Right`, alongside `Start` on `DR`) across PIUIO, LXIO, Gamepad (DInput), and Keyboard modes, plus missing pin definitions. |
+| **Coin counter increments** | [`coin-counter-increment`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/coin-counter-increment) | [#5](https://github.com/sugoku/piuio-pico-brokeIO/pull/5) | Drives the mechanical coin counter pulse output via the light signal in PIUIO and LXIO modes. |
+| **Gamepad mode lights (ITGMania)** | [`gamepad-lights`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/gamepad-lights) | [#7](https://github.com/sugoku/piuio-pico-brokeIO/pull/7) | Adds a 16-byte HID Output Report so ITGMania can control pad, marquee, bass neon, and coin counter outputs in Gamepad (DInput) mode; fixes bitfield truncation and guards `direct_lights` on report length. |
+| **1P/2P pad light swap** | [`itg-pad-lights-swap`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/itg-pad-lights-swap) | [#8](https://github.com/sugoku/piuio-pico-brokeIO/pull/8) | Adds a flash-persisted config-mode toggle (`1P Up + 2P Up`, confirmed via a `1P Left → 2P Right` light sweep) to swap 1P/2P pad lights in Gamepad and LXIO modes, and documents ITG dedicab config/BOOTSEL notes in `USERGUIDE.md`. |
+
+### Fork-Only Improvements (No Upstream PR Yet)
+
+| Change | Branch | Upstream PR | Summary |
+| --- | --- | --- | --- |
+| **Eager debouncing, safety guards & core bug fixes** | [`firmware-fixes-and-debounce`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/firmware-fixes-and-debounce) | None yet | Switches to leading-edge eager debouncing using 64-bit microsecond timestamps (`time_us_64`) to eliminate 15 ms press latency (default `5 ms` press / `15 ms` release with cross-sensor hold continuity). Adds a `1000 ms` hardware watchdog (cleanly disabled before BOOTSEL), `250 ms` coin-counter coil safety cap, and USB unmount/suspend lights reset. Fixes 74HC595 `auto_mux` latch order, unsigned bit-mask macros, stuck config-mode HID inputs, PIUIO control-stage handling, JAMMA LED blink gap, USB callback returns, descriptor bounds checks, and default input mode. |
+| **USB HID control channel, live config & remote flashing** | [`usb-hid-control`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/usb-hid-control) | None yet | Adds a 64-byte HID Feature Report control channel and zero-dependency Python 3.9+ CLI ([`tools/brokeio_ctl.py`](tools/brokeio_ctl.py)) for Gamepad mode on Linux: live status & loop timing, runtime press/release debounce tuning (RAM or flash), pad light swap/sweep/direct control, real-time 40-sensor diagnostics, and remote `BOOTSEL` `.uf2` flashing. Adds a `0xB10C` magic-header flash config struct (preserving debounce across flashes and avoiding redundant flash writes), keeps the active USB mode until reboot, and exposes the RP2040 unique board ID as the Gamepad USB `iSerialNumber` (v2.1.1). |
+
+---
 
 This has been adapted for the RP2040 variant of the brokeIO, **B**edrock's **r**eplacement for **o**bsolete **K**orean hardwar**e IO**.
 
