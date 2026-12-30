@@ -95,6 +95,7 @@ When the brokeIO is running in **Gamepad (DInput)** mode on Linux (with read/wri
 - **Live-tune debounce:** `python3 tools/brokeio_ctl.py set --debounce-press 5 --debounce-release 15 --save` (omit `--save` to test in RAM before writing flash)
 - **Toggle 1P/2P pad light swap & verify:** `python3 tools/brokeio_ctl.py set --swap 1 --save` followed by `python3 tools/brokeio_ctl.py sweep`
 - **40-sensor diagnostic viewer:** `python3 tools/brokeio_ctl.py sensors` (displays all 4 individual sensors per panel in real time without leaving Gamepad mode)
+- **40-sensor health & glitch telemetry:** `python3 tools/brokeio_ctl.py stats` (shows per-sensor debounced hit counts, filtered sub-debounce glitches, loop min/max timing, and USB reset counts; add `--reset` to clear)
 - **Restore step-reactive direct lights:** `python3 tools/brokeio_ctl.py lights --direct`
 - **Remote UF2 flash:** `sudo python3 tools/brokeio_ctl.py flash build/piuio_pico.uf2` (sends the `BOOTSEL` command, waits for `RPI-RP2`, mounts, copies the `.uf2`, and verifies re-enumeration)
 

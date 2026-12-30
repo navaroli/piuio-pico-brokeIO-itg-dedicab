@@ -18,6 +18,11 @@
 #define DEBOUNCE_PRESS_TIME 5
 #define DEBOUNCE_RELEASE_TIME 15
 
+// minimum debounce floor for cabinet/menu/coin buttons (MUX_GLOBAL) so lowering
+// pad debounce cannot cause menu double-clicks or double-credits
+#define CABINET_MIN_DEBOUNCE_PRESS_MS   5u
+#define CABINET_MIN_DEBOUNCE_RELEASE_MS 15u
+
 // enable debouncing
 #define DEBOUNCING
 

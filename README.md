@@ -21,8 +21,8 @@ The default [`cabinet`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedic
 
 | Change | Branch | Upstream PR | Summary |
 | --- | --- | --- | --- |
-| **Eager debouncing, safety guards & core bug fixes** | [`firmware-fixes-and-debounce`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/firmware-fixes-and-debounce) | None yet | Switches to leading-edge eager debouncing using 64-bit microsecond timestamps (`time_us_64`) to eliminate 15 ms press latency (default `5 ms` press / `15 ms` release with cross-sensor hold continuity). Adds a `1000 ms` hardware watchdog (cleanly disabled before BOOTSEL), `250 ms` coin-counter coil safety cap, and USB unmount/suspend lights reset. Fixes 74HC595 `auto_mux` latch order, unsigned bit-mask macros, stuck config-mode HID inputs, PIUIO control-stage handling, JAMMA LED blink gap, USB callback returns, descriptor bounds checks, and default input mode. |
-| **USB HID control channel, live config & remote flashing** | [`usb-hid-control`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/usb-hid-control) | None yet | Adds a 64-byte HID Feature Report control channel and zero-dependency Python 3.9+ CLI ([`tools/brokeio_ctl.py`](tools/brokeio_ctl.py)) for Gamepad mode on Linux: live status & loop timing, runtime press/release debounce tuning (RAM or flash), pad light swap/sweep/direct control, real-time 40-sensor diagnostics, and remote `BOOTSEL` `.uf2` flashing. Adds a `0xB10C` magic-header flash config struct (preserving debounce across flashes and avoiding redundant flash writes), keeps the active USB mode until reboot, and exposes the RP2040 unique board ID as the Gamepad USB `iSerialNumber` (v2.1.1). |
+| **Asymmetric debouncing, safety guards & core bug fixes** | [`firmware-fixes-and-debounce`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/firmware-fixes-and-debounce) | None yet | Uses asymmetric deferring debouncing with 64-bit microsecond timestamps (`time_us_64`, default `5 ms` press / `15 ms` release), decoupled per-sensor vs. panel-level merged debouncing (roll-across press & hold continuity without diagnostic ghosting), and a `5/15 ms` minimum floor for cabinet buttons. Adds a `1000 ms` hardware watchdog (cleanly disabled before BOOTSEL), `250 ms` coin-counter coil safety cap, glitch-free 74HC595 boot reset, PIO idle wait, USB unmount/suspend/resume handling, and Gamepad Interrupt OUT lights endpoint. Fixes 74HC595 `auto_mux` latch order, unsigned bit-mask macros, stuck config-mode HID inputs, PIUIO control-stage handling, JAMMA LED blink gap, USB callback returns, descriptor bounds checks, and default input mode. |
+| **USB HID control channel, live config, telemetry & remote flashing** | [`usb-hid-control`](https://github.com/navaroli/piuio-pico-brokeIO-itg-dedicab/tree/usb-hid-control) | None yet | Adds a 64-byte HID Feature Report control channel (proto v1) and zero-dependency Python 3.9+ CLI ([`tools/brokeio_ctl.py`](tools/brokeio_ctl.py)) for Gamepad mode on Linux: live status & loop timing (including peak `max_loop_us`), runtime press/release debounce tuning (RAM or flash), pad light swap/sweep/direct control, real-time 40-sensor diagnostics, 40-sensor hit & filtered-glitch telemetry (`stats`), and remote `BOOTSEL` `.uf2` flashing. Adds a `0xB10C` magic-header flash config struct (preserving debounce across flashes and avoiding redundant flash writes), keeps the active USB mode until reboot, and exposes the RP2040 unique board ID as the Gamepad USB `iSerialNumber` plus firmware version in `bcdDevice` (v2.2.0). |
 
 ---
 
@@ -57,6 +57,10 @@ python3 tools/brokeio_ctl.py set --debounce-press 5 --debounce-release 15 --save
 
 # Monitor all 4 individual sensors per panel (raw + debounced) while still in Gamepad mode
 python3 tools/brokeio_ctl.py sensors
+
+# Inspect (or reset) per-sensor debounced hit counts, filtered sub-debounce glitches, and loop min/max timing
+python3 tools/brokeio_ctl.py stats
+python3 tools/brokeio_ctl.py stats --reset
 
 # Trigger 1P -> 2P pad light orientation sweep or restore direct step-reactive lights
 python3 tools/brokeio_ctl.py sweep

@@ -10,14 +10,18 @@ PIO pio;
 uint sm;
 
 void lights_init() {
-    
+    // Keep 74HC595 outputs disabled (OE# HIGH) before configuring direction so
+    // stale or power-up latch bits cannot glitch onto pad lights, neon, or coin coil
     gpio_init(LATCH_ENABLE_PIN);
-    gpio_init(LATCH_RST_PIN);
-    gpio_init(LATCH_RCLK_PIN);
-
-    // set pinModes for non-native SPI pins
+    gpio_put(LATCH_ENABLE_PIN, 1);
     gpio_set_dir(LATCH_ENABLE_PIN, 1);
+
+    gpio_init(LATCH_RST_PIN);
+    gpio_put(LATCH_RST_PIN, 1);
     gpio_set_dir(LATCH_RST_PIN, 1);
+
+    gpio_init(LATCH_RCLK_PIN);
+    gpio_put(LATCH_RCLK_PIN, 1);
     gpio_set_dir(LATCH_RCLK_PIN, 1);
 
     #ifndef SOFTWARE_LATCH
@@ -25,14 +29,16 @@ void lights_init() {
         // SPI.beginTransaction(SPISettings(14000000, MSBFIRST, SPI_MODE0));
     #else
         pio = pio0;
-        sm = 0;   
+        sm = 0;
         uint offset = pio_add_program(pio, &sspi_out_program);  // only sending, no receiving
         sspi_out_init(pio, sm, offset, SOFTWARE_SPI_DIN_PIN, SOFTWARE_SPI_CLK_PIN, SERIAL_CLK_DIV);
     #endif
 
+    // Explicitly reset shift registers and latch all-OFF before enabling outputs
+    lights_reset();
+    uint32_t all_off = 0;
+    lights_send(&all_off);
     gpio_put(LATCH_ENABLE_PIN, 0);
-    gpio_put(LATCH_RST_PIN, 1);
-    gpio_put(LATCH_RCLK_PIN, 1);
 }
 
 void lights_send(uint32_t* buf) {
@@ -42,17 +48,15 @@ void lights_send(uint32_t* buf) {
     busy_wait_us(5);
     // note that we are using busy_wait_us instead of sleep_us because sleep_us halts our USB activity
 
-    // worst case 10-15ns needed according to datasheet, but i guess we need longer
+    // worst case 10-15ns needed according to datasheet, but preserve upstream timing margins
     #ifndef SOFTWARE_LATCH
         spi_write_blocking(spi1, buf, 4);
     #else
-        sspi_out_put(pio, sm, (uint8_t)((*buf & 0xFF000000) >> 24));
-        busy_wait_us(1);
-        sspi_out_put(pio, sm, (uint8_t)((*buf & 0x00FF0000) >> 16));
-        busy_wait_us(1);
-        sspi_out_put(pio, sm, (uint8_t)((*buf & 0x0000FF00) >> 8));
-        busy_wait_us(1);
-        sspi_out_put(pio, sm, (uint8_t)((*buf & 0x000000FF)));
+        sspi_out_put(pio, sm, (uint8_t)((*buf & 0xFF000000u) >> 24));
+        sspi_out_put(pio, sm, (uint8_t)((*buf & 0x00FF0000u) >> 16));
+        sspi_out_put(pio, sm, (uint8_t)((*buf & 0x0000FF00u) >> 8));
+        sspi_out_put(pio, sm, (uint8_t)((*buf & 0x000000FFu)));
+        sspi_out_wait_idle(pio, sm);
     #endif
 
     busy_wait_us(WAIT_LIGHTS_LATCH32);

@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include "../piuio_config.h"
+#include "../usb_control.h"
 
 #define HID_ENDPOINT_SIZE 64
 
@@ -48,7 +49,7 @@ static const uint8_t hid_device_descriptor[] =
         ENDPOINT0_SIZE,                      // bMaxPacketSize0
         LSB(VENDOR_ID), MSB(VENDOR_ID),      // idVendor
         LSB(PRODUCT_ID_GAMEPAD), MSB(PRODUCT_ID_GAMEPAD), // idProduct
-        0x00, 0x01,                          // bcdDevice
+        BROKEIO_BCD_DEVICE_LO, BROKEIO_BCD_DEVICE_HI,     // bcdDevice (FW version)
         1,                                  // iManufacturer
         2,                                  // iProduct
         3,                                  // iSerialNumber (RP2040 unique board ID)
@@ -140,7 +141,7 @@ static const uint8_t hid_hid_descriptor[] =
         LSB(sizeof(hid_report_descriptor)), MSB(sizeof(hid_report_descriptor)), // wDescriptorLength[0]
 };
 
-#define CONFIG1_DESC_SIZE        (9+9+9+7)
+#define CONFIG1_DESC_SIZE        (9+9+9+7+7)
 static const uint8_t hid_configuration_descriptor[] =
 {
         // configuration descriptor, USB spec 9.6.3, page 264-266, Table 9-10
@@ -158,7 +159,7 @@ static const uint8_t hid_configuration_descriptor[] =
     4,                               // bDescriptorType
     GAMEPAD_INTERFACE,             // bInterfaceNumber
     0,                               // bAlternateSetting
-    1,                               // bNumEndpoints
+    2,                               // bNumEndpoints (IN input + OUT async lights)
     0x03,                           // bInterfaceClass (0x03 = HID)
     0x00,                           // bInterfaceSubClass (0x00 = No Boot)
     0x00,                           // bInterfaceProtocol (0x00 = No Protocol)
@@ -172,10 +173,17 @@ static const uint8_t hid_configuration_descriptor[] =
     0x22,                           // bDescriptorType
     LSB(sizeof(hid_report_descriptor)), // wDescriptorLength
     MSB(sizeof(hid_report_descriptor)),
-        // endpoint descriptor, USB spec 9.6.6, page 269-271, Table 9-13
+        // endpoint descriptor (IN), USB spec 9.6.6, page 269-271, Table 9-13
     7,                                // bLength
     5,                               // bDescriptorType
-    GAMEPAD_ENDPOINT | 0x80,       // bEndpointAddress
+    GAMEPAD_ENDPOINT | 0x80,       // bEndpointAddress (0x81 IN)
+    0x03,                           // bmAttributes (0x03=intr)
+    GAMEPAD_SIZE, 0,               // wMaxPacketSize
+    1,                              // bInterval (1 ms)
+        // endpoint descriptor (OUT), USB spec 9.6.6, page 269-271, Table 9-13
+    7,                                // bLength
+    5,                               // bDescriptorType
+    GAMEPAD_ENDPOINT,              // bEndpointAddress (0x01 OUT)
     0x03,                           // bmAttributes (0x03=intr)
     GAMEPAD_SIZE, 0,               // wMaxPacketSize
     1                               // bInterval (1 ms)

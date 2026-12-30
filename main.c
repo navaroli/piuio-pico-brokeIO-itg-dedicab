@@ -58,6 +58,12 @@ uint32_t last_swap_toggle_ts = 0;
 bool watchdog_reboot_flag = false;
 bool coin_guard_tripped = false;
 uint32_t last_loop_us = 0;
+uint32_t min_loop_us = UINT32_MAX;
+uint32_t max_loop_us = 0;
+uint32_t stats_epoch_ms = 0;
+uint8_t usb_reset_count = 0;
+bool usb_mounted_once = false;
+bool force_send_report = false;
 
 mutable_config_t config_tmp;
 
@@ -132,7 +138,7 @@ void update_input_mux() {
     uint32_t buf_mux_p2;
     
     if (merge_mux || config_mode) {
-        uint32_t merged = mux4067_merged(mux4067_vals_db);
+        uint32_t merged = mux4067_merged_debounced();
         buf_mux_global = merged;
         buf_mux_p1 = merged;
         buf_mux_p2 = merged;
@@ -171,32 +177,34 @@ void update_input_mux() {
     input.service = !GETBIT(buf_mux_global, MUX4067_SERVICE);
     input.clear = !GETBIT(buf_mux_global, MUX4067_CLEAR);
 
-    for (int i = 0; i < MUX_COUNT; i++) {
-        // logic is negative
-        input_mux[i].p1_ul = !GETBIT(mux4067_vals_db[i], MUX4067_P1_UPLEFT);
-        input_mux[i].p1_ur = !GETBIT(mux4067_vals_db[i], MUX4067_P1_UPRIGHT);
-        input_mux[i].p1_cn = !GETBIT(mux4067_vals_db[i], MUX4067_P1_CENTER);
-        input_mux[i].p1_dl = !GETBIT(mux4067_vals_db[i], MUX4067_P1_DOWNLEFT);
-        input_mux[i].p1_dr = !GETBIT(mux4067_vals_db[i], MUX4067_P1_DOWNRIGHT);
-        input_mux[i].p1_select = !GETBIT(mux4067_vals_db[i], MUX4067_JAMMA_W);
-        input_mux[i].p1_menu_l = !GETBIT(mux4067_vals_db[i], MUX4067_JAMMA_X);
-        input_mux[i].p1_menu_r = !GETBIT(mux4067_vals_db[i], MUX4067_JAMMA_Y);
+    if (get_config()->input_mode == INPUT_MODE_LXIO) {
+        for (int i = 0; i < MUX_COUNT; i++) {
+            // logic is negative
+            input_mux[i].p1_ul = !GETBIT(mux4067_vals_db[i], MUX4067_P1_UPLEFT);
+            input_mux[i].p1_ur = !GETBIT(mux4067_vals_db[i], MUX4067_P1_UPRIGHT);
+            input_mux[i].p1_cn = !GETBIT(mux4067_vals_db[i], MUX4067_P1_CENTER);
+            input_mux[i].p1_dl = !GETBIT(mux4067_vals_db[i], MUX4067_P1_DOWNLEFT);
+            input_mux[i].p1_dr = !GETBIT(mux4067_vals_db[i], MUX4067_P1_DOWNRIGHT);
+            input_mux[i].p1_select = !GETBIT(mux4067_vals_db[i], MUX4067_JAMMA_W);
+            input_mux[i].p1_menu_l = !GETBIT(mux4067_vals_db[i], MUX4067_JAMMA_X);
+            input_mux[i].p1_menu_r = !GETBIT(mux4067_vals_db[i], MUX4067_JAMMA_Y);
 
-        input_mux[i].p2_ul = !GETBIT(mux4067_vals_db[i], MUX4067_P2_UPLEFT);
-        input_mux[i].p2_ur = !GETBIT(mux4067_vals_db[i], MUX4067_P2_UPRIGHT);
-        input_mux[i].p2_cn = !GETBIT(mux4067_vals_db[i], MUX4067_P2_CENTER);
-        input_mux[i].p2_dl = !GETBIT(mux4067_vals_db[i], MUX4067_P2_DOWNLEFT);
-        input_mux[i].p2_dr = !GETBIT(mux4067_vals_db[i], MUX4067_P2_DOWNRIGHT);
-        input_mux[i].p2_select = !GETBIT(mux4067_vals_db[i], MUX4067_P2_SELECT);
-        input_mux[i].p2_menu_l = !GETBIT(mux4067_vals_db[i], MUX4067_P2_MENU_L);
-        input_mux[i].p2_menu_r = !GETBIT(mux4067_vals_db[i], MUX4067_P2_MENU_R);
+            input_mux[i].p2_ul = !GETBIT(mux4067_vals_db[i], MUX4067_P2_UPLEFT);
+            input_mux[i].p2_ur = !GETBIT(mux4067_vals_db[i], MUX4067_P2_UPRIGHT);
+            input_mux[i].p2_cn = !GETBIT(mux4067_vals_db[i], MUX4067_P2_CENTER);
+            input_mux[i].p2_dl = !GETBIT(mux4067_vals_db[i], MUX4067_P2_DOWNLEFT);
+            input_mux[i].p2_dr = !GETBIT(mux4067_vals_db[i], MUX4067_P2_DOWNRIGHT);
+            input_mux[i].p2_select = !GETBIT(mux4067_vals_db[i], MUX4067_P2_SELECT);
+            input_mux[i].p2_menu_l = !GETBIT(mux4067_vals_db[i], MUX4067_P2_MENU_L);
+            input_mux[i].p2_menu_r = !GETBIT(mux4067_vals_db[i], MUX4067_P2_MENU_R);
 
-        input_mux[i].p1_coin = !GETBIT(mux4067_vals_db[i], MUX4067_P1_COIN);
-        input_mux[i].p2_coin = !GETBIT(mux4067_vals_db[i], MUX4067_P2_COIN);
+            input_mux[i].p1_coin = !GETBIT(mux4067_vals_db[i], MUX4067_P1_COIN);
+            input_mux[i].p2_coin = !GETBIT(mux4067_vals_db[i], MUX4067_P2_COIN);
 
-        input_mux[i].test = !GETBIT(mux4067_vals_db[i], MUX4067_TEST);
-        input_mux[i].service = !GETBIT(mux4067_vals_db[i], MUX4067_SERVICE);
-        input_mux[i].clear = !GETBIT(mux4067_vals_db[i], MUX4067_CLEAR);
+            input_mux[i].test = !GETBIT(mux4067_vals_db[i], MUX4067_TEST);
+            input_mux[i].service = !GETBIT(mux4067_vals_db[i], MUX4067_SERVICE);
+            input_mux[i].clear = !GETBIT(mux4067_vals_db[i], MUX4067_CLEAR);
+        }
     }
 }
 
@@ -208,7 +216,7 @@ void input_task() {
 
     update_input_mux();
 
-    uint32_t merged = mux4067_merged(mux4067_vals_db);
+    uint32_t merged = mux4067_merged_debounced();
 
     // read extra unused I/O for supported modes
     bool q = GETBIT(merged, MUX4067_JAMMA_17);
@@ -260,6 +268,9 @@ void input_task() {
             // save changes to flash memory
             write_config(&config_tmp);
             if (mode_changed) {
+                // turn all outputs off before intentional reboot
+                uint32_t all_off = 0;
+                lights_send(&all_off);
                 // trigger intentional reboot (clears watchdog scratch magic so it is not flagged as a hang)
                 watchdog_reboot(0, 0, 1);
                 while(1);
@@ -334,7 +345,7 @@ void lights_task() {
 
     if (config_mode) {
         // force direct_lights behavior
-        uint32_t in_buf = mux4067_merged(mux4067_vals_db);
+        uint32_t in_buf = mux4067_merged_debounced();
         
         SETORCLRBIT(buf, LATCH_P1L_DOWNLEFT, GETBIT(in_buf, MUX4067_P1_DOWNLEFT));
         SETORCLRBIT(buf, LATCH_P1L_DOWNRIGHT, GETBIT(in_buf, MUX4067_P1_DOWNRIGHT));
@@ -359,7 +370,7 @@ void lights_task() {
     } else if (get_config()->input_mode == INPUT_MODE_SERIAL) {
         buf = serial_lights_buf;
     } else if (direct_lights) {  // technically it could be direct_lights && !merge_mux
-        uint32_t in_buf = mux4067_merged(mux4067_vals_db);
+        uint32_t in_buf = mux4067_merged_debounced();
 
         if (get_config()->swap_pad_lights && get_config()->input_mode != INPUT_MODE_PIUIO) {
             SETORCLRBIT(buf, LATCH_P1L_UPLEFT, GETBIT(in_buf, MUX4067_P2_UPLEFT));
@@ -497,13 +508,13 @@ void receive_report(uint8_t *buffer) {
 void send_report(void *report, uint16_t report_size) {
     static uint8_t previous_report[CFG_TUD_ENDPOINT0_SIZE] = { };
 
-    if (report_size == 0 || report == NULL)
+    if (report_size == 0 || report == NULL || report_size > sizeof(previous_report))
         return;
 
     if (tud_suspended())
         tud_remote_wakeup();
 
-    if (memcmp(previous_report, report, report_size) != 0 || ((get_config()->input_mode == INPUT_MODE_LXIO) && LXIO_ALWAYS_SEND_REPORT)) {
+    if (force_send_report || memcmp(previous_report, report, report_size) != 0 || ((get_config()->input_mode == INPUT_MODE_LXIO) && LXIO_ALWAYS_SEND_REPORT)) {
         bool sent = false;
         switch (get_config()->input_mode) {
             case INPUT_MODE_XINPUT:
@@ -516,8 +527,10 @@ void send_report(void *report, uint16_t report_size) {
                 break;
         }
 
-        if (sent)
+        if (sent) {
             memcpy(previous_report, report, report_size);
+            force_send_report = false;
+        }
     }
 }
 
@@ -579,24 +592,28 @@ void hid_task() {
     // move to cdc_task
     if (get_config()->input_mode == INPUT_MODE_SERIAL) {
         if (tud_cdc_n_available(ITF_NUM_CDC_0)) {
-            uint8_t buf[64] = {0};
-            uint32_t count = tud_cdc_n_read(ITF_NUM_CDC_0, buf, sizeof(buf));
-            
+            char buf[64] = {0};
+            uint32_t count = tud_cdc_n_read(ITF_NUM_CDC_0, buf, sizeof(buf) - 1);
+
             if (count > 0) {
                 int bit = atoi(buf);
-                SETORCLRBIT(serial_lights_buf, bit, !GETBIT(serial_lights_buf, bit));
+                if (bit >= 0 && bit < 32) {
+                    SETORCLRBIT(serial_lights_buf, (uint32_t)bit, !GETBIT(serial_lights_buf, (uint32_t)bit));
+                }
             }
         }
 
-        uint32_t merged = mux4067_merged(mux4067_vals_db);
-        for (int i = 31; i >= 0; i--) {
-            tud_cdc_n_write_char(ITF_NUM_CDC_0, '0'+((merged >> i) & 1));
-            if (i % 8 == 0) {
-                tud_cdc_n_write_char(ITF_NUM_CDC_0, ',');
+        if (tud_cdc_n_connected(ITF_NUM_CDC_0)) {
+            uint32_t merged = mux4067_merged_debounced();
+            for (int i = 31; i >= 0; i--) {
+                tud_cdc_n_write_char(ITF_NUM_CDC_0, '0' + ((merged >> i) & 1));
+                if (i % 8 == 0) {
+                    tud_cdc_n_write_char(ITF_NUM_CDC_0, ',');
+                }
             }
+            tud_cdc_n_write_char(ITF_NUM_CDC_0, '\n');
+            tud_cdc_n_write_flush(ITF_NUM_CDC_0);
         }
-        tud_cdc_n_write_char(ITF_NUM_CDC_0, '\n');
-        tud_cdc_n_write_flush(ITF_NUM_CDC_0);
         return;
     }
 
@@ -696,6 +713,7 @@ int main() {
 
     watchdog_reboot_flag = watchdog_enable_caused_reboot();
     watchdog_enable(WATCHDOG_TIMEOUT_MS, 1);
+    stats_epoch_ms = board_millis();
 
     #ifdef BENCHMARK
     uint8_t loop_toggle = 0x00;
@@ -717,6 +735,13 @@ int main() {
 
         brokeio_control_actions_t ctl_actions;
         usb_control_process_pending(&ctl_actions);
+        if (ctl_actions.reset_stats) {
+            mux4067_reset_telemetry();
+            min_loop_us = UINT32_MAX;
+            max_loop_us = 0;
+            usb_reset_count = 0;
+            stats_epoch_ms = board_millis();
+        }
         if (ctl_actions.trigger_sweep) {
             last_swap_toggle_ts = board_millis();
             swap_sweep_active = true;
@@ -747,6 +772,10 @@ int main() {
 
         // uart_task();
         last_loop_us = time_us_32() - loop_start_us;
+        if (!ctl_actions.flash_written) {
+            if (last_loop_us < min_loop_us) min_loop_us = last_loop_us;
+            if (last_loop_us > max_loop_us) max_loop_us = last_loop_us;
+        }
     }
 
     return 0;
@@ -763,6 +792,17 @@ static void reset_host_lights() {
     }
 }
 
+void tud_mount_cb(void) {
+    force_send_report = true;
+    if (usb_mounted_once) {
+        if (usb_reset_count != UINT8_MAX) {
+            usb_reset_count++;
+        }
+    } else {
+        usb_mounted_once = true;
+    }
+}
+
 void tud_umount_cb(void) {
     reset_host_lights();
 }
@@ -770,6 +810,10 @@ void tud_umount_cb(void) {
 void tud_suspend_cb(bool remote_wakeup_en) {
     (void)remote_wakeup_en;
     reset_host_lights();
+}
+
+void tud_resume_cb(void) {
+    force_send_report = true;
 }
 
 const usbd_class_driver_t *usbd_app_driver_get_cb(uint8_t *driver_count)
@@ -840,7 +884,7 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_requ
             }
         }
 
-        return true;
+        return false;
     }
 
     return false;
@@ -857,7 +901,15 @@ uint16_t tud_hid_get_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t
         if (watchdog_reboot_flag) status_flags |= BROKEIO_STATUS_WATCHDOG_REBOOT;
         if (config_mode)          status_flags |= BROKEIO_STATUS_CONFIG_MODE;
         if (coin_guard_tripped)   status_flags |= BROKEIO_STATUS_COIN_GUARD;
-        return usb_control_get_status(buffer, reqlen, status_flags, last_loop_us);
+        brokeio_runtime_stats_t rt_stats = {
+            .status_flags = status_flags,
+            .usb_reset_count = usb_reset_count,
+            .loop_us = last_loop_us,
+            .min_loop_us = min_loop_us,
+            .max_loop_us = max_loop_us,
+            .stats_epoch_ms = stats_epoch_ms,
+        };
+        return usb_control_get_report(buffer, reqlen, &rt_stats);
     }
     if (config_mode || get_config()->input_mode == INPUT_MODE_PIUIO) return 0;
 

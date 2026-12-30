@@ -12,6 +12,7 @@ Commands:
   sweep
   lights  (--direct | --host)
   sensors [--interval MS] [--piu]
+  stats   [--reset] [--json] [--piu]
   reboot
   bootsel
   flash   <path/to/piuio_pico.uf2> [--mount-dir DIR] [--timeout SEC]
@@ -35,14 +36,22 @@ PRODUCT_ID_GAMEPAD = 0x6181
 
 REPORT_SIZE = 64
 STATUS_MAGIC = b"BKIO"
+STATS_MAGIC = b"BKST"
 PROTO_VERSION = 1
 MAX_DEBOUNCE_MS = 50
 
 CMD_SET_CONFIG = 0x01
 CMD_TRIGGER_SWEEP = 0x02
 CMD_SET_DIRECT_LIGHTS = 0x03
+CMD_SELECT_PAGE = 0x04
+CMD_RESET_STATS = 0x05
 CMD_REBOOT_NORMAL = 0xFE
 CMD_REBOOT_BOOTSEL = 0xFF
+
+STATS_PAGE_P1_HITS = 1
+STATS_PAGE_P2_HITS = 2
+STATS_PAGE_P1_GLITCHES = 3
+STATS_PAGE_P2_GLITCHES = 4
 
 CFG_FLAG_SAVE_FLASH = 1 << 0
 CFG_FLAG_REBOOT_MODE = 1 << 1
@@ -68,6 +77,26 @@ INPUT_MODE_BY_NAME = {v: k for k, v in INPUT_MODE_NAMES.items()}
 # Matches brokeio_status_report_t in usb_control.h (64 bytes, little-endian, packed)
 STATUS_STRUCT = struct.Struct("<4s9B3s4I4I4I")
 assert STATUS_STRUCT.size == REPORT_SIZE
+
+# Matches brokeio_stats_page_t in usb_control.h (64 bytes, little-endian, packed)
+STATS_PAGE_STRUCT = struct.Struct("<4s4B3I20HI")
+assert STATS_PAGE_STRUCT.size == REPORT_SIZE
+
+# Firmware panel array order is [UL, UR, CN, DL, DR]; display ITG in L/D/U/R/Start order
+STATS_PANELS_ITG = [
+    ("Left",  2),
+    ("Down",  1),
+    ("Up",    0),
+    ("Right", 3),
+    ("Start", 4),
+]
+STATS_PANELS_PIU = [
+    ("UL", 0),
+    ("UR", 1),
+    ("CN", 2),
+    ("DL", 3),
+    ("DR", 4),
+]
 
 # Pin bit positions in mux4067_vals[0..3] / mux4067_vals[4] (from piuio_config.h)
 PINMAP_STANDARD = {
@@ -161,7 +190,7 @@ def unpack_status(payload: bytes) -> dict:
         global_raw,
         uptime_ms,
         loop_us,
-        _res1,
+        max_loop_us,
     ) = STATUS_STRUCT.unpack_from(payload, 0)
     if magic != STATUS_MAGIC:
         raise ValueError(f"Invalid brokeIO status magic: {magic!r}")
@@ -184,6 +213,31 @@ def unpack_status(payload: bytes) -> dict:
         "global_raw": global_raw,
         "uptime_ms": uptime_ms,
         "loop_us": loop_us,
+        "max_loop_us": max_loop_us,
+    }
+
+
+def unpack_stats_page(payload: bytes) -> dict:
+    if len(payload) < REPORT_SIZE:
+        raise ValueError(f"Short stats payload: {len(payload)} bytes")
+    unpacked = STATS_PAGE_STRUCT.unpack_from(payload, 0)
+    magic = unpacked[0]
+    if magic != STATS_MAGIC:
+        raise ValueError(f"Invalid brokeIO stats magic: {magic!r}")
+    proto_version, page, usb_reset_count, flags = unpacked[1:5]
+    uptime_ms, max_loop_us, min_loop_us = unpacked[5:8]
+    values = list(unpacked[8:28])
+    stats_epoch_ms = unpacked[28]
+    return {
+        "protocol_version": proto_version,
+        "page": page,
+        "usb_reset_count": usb_reset_count,
+        "idc_flip_rev": bool(flags & 1),
+        "uptime_ms": uptime_ms,
+        "max_loop_us": max_loop_us,
+        "min_loop_us": min_loop_us,
+        "values": [values[p * 4 : (p + 1) * 4] for p in range(5)],
+        "stats_epoch_ms": stats_epoch_ms,
     }
 
 
@@ -338,7 +392,99 @@ def print_status(
     print(f"Watchdog Reboot:  {'YES' if st['watchdog_caused_reboot'] else 'no'}")
     print(f"Coin Guard Trip:  {'YES' if st['coin_guard_tripped'] else 'no'}")
     print(f"Uptime:           {st['uptime_ms'] / 1000.0:.1f} s")
-    print(f"Scan Loop Time:   {st['loop_us']} us")
+    if st.get("max_loop_us"):
+        print(f"Scan Loop Time:   {st['loop_us']} us (peak {st['max_loop_us']} us)")
+    else:
+        print(f"Scan Loop Time:   {st['loop_us']} us")
+
+
+def read_stats_page(fd: int, page: int, retries: int = 3) -> dict:
+    for _ in range(retries):
+        set_feature(fd, pack_simple_cmd(CMD_SELECT_PAGE, bytes([page])))
+        payload = get_feature(fd)
+        if payload[:4] == STATS_MAGIC:
+            parsed = unpack_stats_page(payload)
+            if parsed["page"] == page:
+                return parsed
+        elif payload[:4] == STATUS_MAGIC:
+            # Older firmware ignores CMD_SELECT_PAGE, or another poller consumed the oneshot page
+            continue
+    raise RuntimeError(
+        "brokeIO did not return a BKST telemetry page (requires firmware v2.2.0+)."
+    )
+
+
+def cmd_stats(
+    fd: int,
+    device_path: str,
+    as_json: bool = False,
+    piu_labels: bool = False,
+    do_reset: bool = False,
+) -> None:
+    if do_reset:
+        set_feature(fd, pack_simple_cmd(CMD_RESET_STATS))
+        print("Reset brokeIO 40-sensor telemetry counters.")
+        return
+
+    p1_hits = read_stats_page(fd, STATS_PAGE_P1_HITS)
+    p2_hits = read_stats_page(fd, STATS_PAGE_P2_HITS)
+    p1_glitches = read_stats_page(fd, STATS_PAGE_P1_GLITCHES)
+    p2_glitches = read_stats_page(fd, STATS_PAGE_P2_GLITCHES)
+
+    panel_spec = STATS_PANELS_PIU if piu_labels else STATS_PANELS_ITG
+    window_ms = (p1_hits["uptime_ms"] - p1_hits["stats_epoch_ms"]) & 0xFFFFFFFF
+
+    if as_json:
+        panels_out = {}
+        for player_lbl, hits_pg, glitch_pg in (
+            ("P1", p1_hits["values"], p1_glitches["values"]),
+            ("P2", p2_hits["values"], p2_glitches["values"]),
+        ):
+            for name, idx in panel_spec:
+                key = f"{player_lbl} {name}"
+                panels_out[key] = {
+                    "hits": hits_pg[idx],
+                    "hits_total": sum(hits_pg[idx]),
+                    "glitches": glitch_pg[idx],
+                    "glitches_total": sum(glitch_pg[idx]),
+                }
+        out = {
+            "device": device_path,
+            "uptime_ms": p1_hits["uptime_ms"],
+            "window_ms": window_ms,
+            "min_loop_us": p1_hits["min_loop_us"],
+            "max_loop_us": p1_hits["max_loop_us"],
+            "usb_reset_count": p1_hits["usb_reset_count"],
+            "panels": panels_out,
+        }
+        print(json.dumps(out, indent=2))
+        return
+
+    print(
+        f"brokeIO 40-Sensor Telemetry ({device_path})  "
+        f"Window: {window_ms / 1000.0:.1f} s  "
+        f"Loop: {p1_hits['min_loop_us']}..{p1_hits['max_loop_us']} us  "
+        f"USB Resets: {p1_hits['usb_reset_count']}"
+    )
+    print("")
+    print(
+        f"{'Panel':<10}  {'Hits (M0   M1   M2   M3)':<26}  {'Total':>6}  "
+        f"{'Glitches (M0  M1  M2  M3)':<25}  {'Total':>6}"
+    )
+    print("-" * 82)
+    for player_lbl, hits_pg, glitch_pg in (
+        ("P1", p1_hits["values"], p1_glitches["values"]),
+        ("P2", p2_hits["values"], p2_glitches["values"]),
+    ):
+        for name, idx in panel_spec:
+            h = hits_pg[idx]
+            g = glitch_pg[idx]
+            h_str = " ".join(f"{v:5d}" for v in h)
+            g_str = " ".join(f"{v:4d}" for v in g)
+            print(
+                f"{player_lbl + ' ' + name:<10}  {h_str:<26}  {sum(h):>6d}  "
+                f"{g_str:<25}  {sum(g):>6d}"
+            )
 
 
 def cmd_sensors(fd: int, device_path: str, interval_ms: int, piu_labels: bool) -> None:
@@ -437,7 +583,10 @@ def cmd_flash(device_path: Optional[str], uf2_path: str, mount_dir: Optional[str
         dst = os.path.join(target_mount, os.path.basename(uf2_path))
         print(f"Copying {uf2_path} -> {dst} ...")
         shutil.copyfile(uf2_path, dst)
-        os.sync()
+        try:
+            os.sync()
+        except OSError:
+            pass
     finally:
         if mounted_by_us and target_mount:
             subprocess.run(["umount", target_mount], check=False)
@@ -485,7 +634,7 @@ def _self_test() -> None:
         1 << 25,
         123456,
         375,
-        0,
+        412,
     )
     assert len(sample) == 64
     st = unpack_status(sample)
@@ -500,6 +649,37 @@ def _self_test() -> None:
     assert st["raw_mux"][0] == (1 << 23)
     assert st["uptime_ms"] == 123456
     assert st["loop_us"] == 375
+    assert st["max_loop_us"] == 412
+
+    # Verify stats page struct packing/unpacking matches usb_control.h byte layout
+    vals = [100 + i for i in range(20)]
+    stats_sample = STATS_PAGE_STRUCT.pack(
+        STATS_MAGIC,
+        PROTO_VERSION,
+        STATS_PAGE_P1_HITS,
+        2,  # usb_reset_count
+        0,  # flags
+        50000,
+        410,
+        365,
+        *vals,
+        1000,
+    )
+    assert len(stats_sample) == 64
+    sp = unpack_stats_page(stats_sample)
+    assert sp["page"] == STATS_PAGE_P1_HITS
+    assert sp["usb_reset_count"] == 2
+    assert sp["min_loop_us"] == 365
+    assert sp["max_loop_us"] == 410
+    assert sp["stats_epoch_ms"] == 1000
+    assert sp["values"][0] == [100, 101, 102, 103]
+    assert sp["values"][4] == [116, 117, 118, 119]
+
+    # Verify SELECT_PAGE and RESET_STATS packets
+    sel_pkt = pack_simple_cmd(CMD_SELECT_PAGE, bytes([STATS_PAGE_P2_GLITCHES]))
+    assert len(sel_pkt) == 64 and sel_pkt[0] == CMD_SELECT_PAGE and sel_pkt[1] == 4
+    rst_pkt = pack_simple_cmd(CMD_RESET_STATS)
+    assert len(rst_pkt) == 64 and rst_pkt[0] == CMD_RESET_STATS
 
     # Verify SET_CONFIG command packet
     pkt = pack_set_config(debounce_press_ms=4, debounce_release_ms=16, save_flash=True)
@@ -593,6 +773,11 @@ def main() -> int:
     p_sensors.add_argument("--interval", type=int, default=30, help="Refresh interval in ms (default: 30)")
     p_sensors.add_argument("--piu", action="store_true", help="Use PIU panel names (UL/UR/CN/DL/DR)")
 
+    p_stats = sub.add_parser("stats", help="Read (or reset) 40-sensor hit/glitch telemetry and loop timing stats")
+    p_stats.add_argument("--reset", action="store_true", help="Reset all telemetry counters")
+    p_stats.add_argument("--json", action="store_true", help="Output JSON")
+    p_stats.add_argument("--piu", action="store_true", help="Use PIU panel names (UL/UR/CN/DL/DR)")
+
     sub.add_parser("reboot", help="Reboot the brokeIO cleanly")
     sub.add_parser("bootsel", help="Reboot the brokeIO into RP2040 UF2 bootloader (RPI-RP2)")
 
@@ -628,21 +813,22 @@ def main() -> int:
                     mode_val = INPUT_MODE_BY_NAME[low]
                 else:
                     mode_val = int(low)
+            save_flag = args.save or (args.reboot and mode_val is not None)
             pkt = pack_set_config(
                 input_mode=mode_val,
                 swap_pad_lights=args.swap,
                 debounce_press_ms=args.debounce_press,
                 debounce_release_ms=args.debounce_release,
-                save_flash=args.save,
+                save_flash=save_flag,
                 reboot_on_mode_change=args.reboot,
             )
             set_feature(fd, pkt)
             if not (args.reboot and mode_val is not None):
-                time.sleep(0.06 if args.save else 0.01)
+                time.sleep(0.08 if save_flag else 0.01)
                 st = unpack_status(get_feature(fd))
                 print_status(st, path)
             else:
-                print("Config written; rebooting brokeIO into new input mode...")
+                print("Config saved; rebooting brokeIO into new input mode...")
         elif args.cmd == "sweep":
             set_feature(fd, pack_simple_cmd(CMD_TRIGGER_SWEEP))
             print("Triggered 1P -> 2P pad light orientation sweep.")
@@ -652,6 +838,8 @@ def main() -> int:
             print("Enabled direct lights." if args.direct else "Enabled host-controlled lights.")
         elif args.cmd == "sensors":
             cmd_sensors(fd, path, args.interval, args.piu)
+        elif args.cmd == "stats":
+            cmd_stats(fd, path, as_json=args.json, piu_labels=args.piu, do_reset=args.reset)
         elif args.cmd == "reboot":
             set_feature(fd, pack_simple_cmd(CMD_REBOOT_NORMAL))
             print("Rebooting brokeIO...")
