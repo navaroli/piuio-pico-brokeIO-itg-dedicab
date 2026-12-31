@@ -55,6 +55,8 @@ bool config_mode = false;
 bool config_switched = false;
 bool swap_sweep_active = false;
 uint32_t last_swap_toggle_ts = 0;
+bool marquee_anim_active = false;
+uint32_t last_marquee_toggle_ts = 0;
 bool watchdog_reboot_flag = false;
 bool coin_guard_tripped = false;
 uint32_t last_loop_us = 0;
@@ -247,6 +249,13 @@ void input_task() {
             last_swap_toggle_ts = current_ts;
             swap_sweep_active = true;
         }
+
+        // Toggle reactive marquee lights in direct_lights modes (1P Down + 2P Down / P1 UR + P2 UR).
+        if ((!input.p1_ur && !input.p2_ur) && (last_input.p1_ur || last_input.p2_ur)) {
+            config_tmp.direct_marquee_lights = config_tmp.direct_marquee_lights > 0 ? 0 : 1;
+            last_marquee_toggle_ts = current_ts;
+            marquee_anim_active = true;
+        }
     }
 
     // keep track of last time service button was held down
@@ -260,10 +269,12 @@ void input_task() {
         if (!config_mode) {
             config_tmp = *get_config();
             swap_sweep_active = false;
+            marquee_anim_active = false;
             config_mode = true;
         } else {
             config_mode = false;
             swap_sweep_active = false;
+            marquee_anim_active = false;
             bool mode_changed = (config_tmp.input_mode != get_config()->input_mode);
             // save changes to flash memory
             write_config(&config_tmp);
@@ -325,9 +336,24 @@ void config_mode_led_update(uint32_t* buf) {
         SETORCLRBIT(*buf, LATCH_P2L_UPRIGHT, pad_state && (config_tmp.input_mode & 0b1));
     }
 
-    SETORCLRBIT(*buf, LATCH_CABL_MARQ1, state && (config_tmp.input_mode & 0b100));
-    SETORCLRBIT(*buf, LATCH_CABL_MARQ2, state && (config_tmp.input_mode & 0b10));
-    SETORCLRBIT(*buf, LATCH_CABL_MARQ3, state && (config_tmp.input_mode & 0b1));
+    if (marquee_anim_active && (time - last_marquee_toggle_ts < 600u)) {
+        // 600 ms confirmation on MARQ1..4: fill (1->4) when enabled, drain (4->0) when disabled
+        static const uint8_t marq_order[4] = {
+            LATCH_CABL_MARQ1, LATCH_CABL_MARQ2, LATCH_CABL_MARQ3, LATCH_CABL_MARQ4
+        };
+        uint32_t elapsed = time - last_marquee_toggle_ts;
+        uint32_t lit_count = config_tmp.direct_marquee_lights
+            ? ((elapsed / 150u) + 1u)
+            : (4u - (elapsed / 120u));
+        for (uint32_t k = 0; k < 4u; k++) {
+            SETORCLRBIT(*buf, marq_order[k], k < lit_count);
+        }
+    } else {
+        marquee_anim_active = false;
+        SETORCLRBIT(*buf, LATCH_CABL_MARQ1, state && (config_tmp.input_mode & 0b100));
+        SETORCLRBIT(*buf, LATCH_CABL_MARQ2, state && (config_tmp.input_mode & 0b10));
+        SETORCLRBIT(*buf, LATCH_CABL_MARQ3, state && (config_tmp.input_mode & 0b1));
+    }
 }
 
 void lights_task() {
@@ -403,10 +429,17 @@ void lights_task() {
         SETORCLRBIT(buf, LATCH_P2_S0, lights.p2_mux & 0b1);
         SETORCLRBIT(buf, LATCH_P2_S1, lights.p2_mux & 0b10);
         
-        SETORCLRBIT(buf, LATCH_CABL_MARQ1, lights.l1_halo);
-        SETORCLRBIT(buf, LATCH_CABL_MARQ2, lights.l2_halo);
-        SETORCLRBIT(buf, LATCH_CABL_MARQ3, lights.r1_halo);
-        SETORCLRBIT(buf, LATCH_CABL_MARQ4, lights.r2_halo);
+        if (get_config()->direct_marquee_lights) {
+            SETORCLRBIT(buf, LATCH_CABL_MARQ1, GETBIT(in_buf, MUX4067_P1_CENTER)   || GETBIT(in_buf, MUX4067_P2_CENTER));
+            SETORCLRBIT(buf, LATCH_CABL_MARQ2, GETBIT(in_buf, MUX4067_P1_UPRIGHT)  || GETBIT(in_buf, MUX4067_P2_UPRIGHT));
+            SETORCLRBIT(buf, LATCH_CABL_MARQ3, GETBIT(in_buf, MUX4067_P1_UPLEFT)   || GETBIT(in_buf, MUX4067_P2_UPLEFT));
+            SETORCLRBIT(buf, LATCH_CABL_MARQ4, GETBIT(in_buf, MUX4067_P1_DOWNLEFT) || GETBIT(in_buf, MUX4067_P2_DOWNLEFT));
+        } else {
+            SETORCLRBIT(buf, LATCH_CABL_MARQ1, lights.l1_halo);
+            SETORCLRBIT(buf, LATCH_CABL_MARQ2, lights.l2_halo);
+            SETORCLRBIT(buf, LATCH_CABL_MARQ3, lights.r1_halo);
+            SETORCLRBIT(buf, LATCH_CABL_MARQ4, lights.r2_halo);
+        }
         SETORCLRBIT(buf, LATCH_CABL_NEON, lights.bass_light);
 
         SETBIT(buf, LATCH_ALWAYS_ON);

@@ -121,6 +121,7 @@ uint16_t usb_control_get_report(uint8_t* buffer, uint16_t reqlen, const brokeio_
     status_flags |= BROKEIO_STATUS_IDC_FLIP_REV;
     #endif
     report.status_flags = status_flags;
+    report.direct_marquee_lights = cfg->direct_marquee_lights;
 
     for (int i = 0; i < 4; i++) {
         report.raw_mux[i] = mux4067_vals[i];
@@ -148,7 +149,7 @@ void usb_control_handle_set(const uint8_t* buffer, uint16_t bufsize) {
     uint8_t cmd = buffer[0];
     switch (cmd) {
         case BROKEIO_CMD_SET_CONFIG: {
-            if (bufsize < 6) {
+            if (bufsize < 7) {
                 return;
             }
             uint8_t flags = buffer[1];
@@ -156,6 +157,7 @@ void usb_control_handle_set(const uint8_t* buffer, uint16_t bufsize) {
             uint8_t new_swap = buffer[3];
             uint8_t new_press = buffer[4];
             uint8_t new_release = buffer[5];
+            uint8_t new_direct_marquee = buffer[6];
 
             const mutable_config_t* cur = get_config();
             mutable_config_t next = *cur;
@@ -172,6 +174,9 @@ void usb_control_handle_set(const uint8_t* buffer, uint16_t bufsize) {
             }
             if (new_release != 0xFFu && new_release <= MAX_DEBOUNCE_MS) {
                 next.debounce_release_ms = new_release;
+            }
+            if (new_direct_marquee != 0xFFu && new_direct_marquee <= 1u) {
+                next.direct_marquee_lights = new_direct_marquee;
             }
 
             bool mode_changed = (next.input_mode != prev_mode);

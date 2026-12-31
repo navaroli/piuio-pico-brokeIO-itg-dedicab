@@ -8,7 +8,7 @@ Communicates over /dev/hidraw* using the 64-byte HID Feature Report channel
 Commands:
   status  [--json]
   set     [--debounce-press MS] [--debounce-release MS] [--swap 0|1]
-          [--mode NAME|NUM] [--save] [--reboot]
+          [--direct-marquee 0|1] [--mode NAME|NUM] [--save] [--reboot]
   sweep
   lights  (--direct | --host)
   sensors [--interval MS] [--piu]
@@ -75,7 +75,7 @@ INPUT_MODE_NAMES = {
 INPUT_MODE_BY_NAME = {v: k for k, v in INPUT_MODE_NAMES.items()}
 
 # Matches brokeio_status_report_t in usb_control.h (64 bytes, little-endian, packed)
-STATUS_STRUCT = struct.Struct("<4s9B3s4I4I4I")
+STATUS_STRUCT = struct.Struct("<4s10B2s4I4I4I")
 assert STATUS_STRUCT.size == REPORT_SIZE
 
 # Matches brokeio_stats_page_t in usb_control.h (64 bytes, little-endian, packed)
@@ -184,6 +184,7 @@ def unpack_status(payload: bytes) -> dict:
         debounce_press_ms,
         debounce_release_ms,
         status_flags,
+        direct_marquee_lights,
         _res0,
         raw0, raw1, raw2, raw3,
         db0, db1, db2, db3,
@@ -200,6 +201,7 @@ def unpack_status(payload: bytes) -> dict:
         "input_mode": input_mode,
         "input_mode_name": INPUT_MODE_NAMES.get(input_mode, f"unknown({input_mode})"),
         "swap_pad_lights": bool(swap_pad_lights),
+        "direct_marquee_lights": bool(direct_marquee_lights),
         "debounce_press_ms": debounce_press_ms,
         "debounce_release_ms": debounce_release_ms,
         "status_flags": status_flags,
@@ -247,6 +249,7 @@ def pack_set_config(
     swap_pad_lights: Optional[int] = None,
     debounce_press_ms: Optional[int] = None,
     debounce_release_ms: Optional[int] = None,
+    direct_marquee_lights: Optional[int] = None,
     save_flash: bool = False,
     reboot_on_mode_change: bool = False,
 ) -> bytes:
@@ -270,6 +273,7 @@ def pack_set_config(
     buf[3] = _u8_opt(swap_pad_lights, 1, "swap_pad_lights")
     buf[4] = _u8_opt(debounce_press_ms, MAX_DEBOUNCE_MS, "debounce_press_ms")
     buf[5] = _u8_opt(debounce_release_ms, MAX_DEBOUNCE_MS, "debounce_release_ms")
+    buf[6] = _u8_opt(direct_marquee_lights, 1, "direct_marquee_lights")
     return bytes(buf)
 
 
@@ -386,6 +390,7 @@ def print_status(
     print(f"Firmware:         v{st['firmware_version']} (proto v{st['protocol_version']})")
     print(f"Input Mode:       {st['input_mode_name']} ({st['input_mode']})")
     print(f"Swap Pad Lights:  {'ON' if st['swap_pad_lights'] else 'OFF'}")
+    print(f"Direct Marquee:   {'ON' if st['direct_marquee_lights'] else 'OFF'}")
     print(f"Debounce:         {st['debounce_press_ms']} ms press / {st['debounce_release_ms']} ms release")
     print(f"Direct Lights:    {'ON' if st['direct_lights'] else 'OFF (host-controlled)'}")
     print(f"Config Mode:      {'ACTIVE' if st['config_mode'] else 'no'}")
@@ -622,13 +627,14 @@ def _self_test() -> None:
     sample = STATUS_STRUCT.pack(
         STATUS_MAGIC,
         PROTO_VERSION,
-        2, 1, 0,
+        2, 3, 0,
         1,  # gamepad
         1,  # swap_pad_lights
         5,  # press
         15, # release
         STATUS_DIRECT_LIGHTS | STATUS_WATCHDOG_REBOOT,
-        b"\x00\x00\x00",
+        1,  # direct_marquee_lights
+        b"\x00\x00",
         1 << 23, 1 << 22, 1 << 21, 1 << 20,
         1 << 23, 0, 0, 0,
         1 << 25,
@@ -638,9 +644,10 @@ def _self_test() -> None:
     )
     assert len(sample) == 64
     st = unpack_status(sample)
-    assert st["firmware_version"] == "2.1.0"
+    assert st["firmware_version"] == "2.3.0"
     assert st["input_mode_name"] == "gamepad"
     assert st["swap_pad_lights"] is True
+    assert st["direct_marquee_lights"] is True
     assert st["debounce_press_ms"] == 5
     assert st["debounce_release_ms"] == 15
     assert st["direct_lights"] is True
@@ -690,6 +697,14 @@ def _self_test() -> None:
     assert pkt[3] == 0xFF
     assert pkt[4] == 4
     assert pkt[5] == 16
+    assert pkt[6] == 0xFF
+
+    pkt_mq = pack_set_config(direct_marquee_lights=1, save_flash=True)
+    assert len(pkt_mq) == 64
+    assert pkt_mq[0] == CMD_SET_CONFIG
+    assert pkt_mq[1] == CFG_FLAG_SAVE_FLASH
+    assert pkt_mq[2:6] == b"\xFF\xFF\xFF\xFF"
+    assert pkt_mq[6] == 1
 
     # Verify BOOTSEL packet
     boot_pkt = pack_simple_cmd(CMD_REBOOT_BOOTSEL, b"BOOT")
@@ -758,6 +773,12 @@ def main() -> int:
     p_set.add_argument("--debounce-press", type=int, help="Press debounce in ms (0..50)")
     p_set.add_argument("--debounce-release", type=int, help="Release debounce in ms (0..50)")
     p_set.add_argument("--swap", type=int, choices=[0, 1], help="Swap 1P/2P pad lights (0 or 1)")
+    p_set.add_argument(
+        "--direct-marquee",
+        type=int,
+        choices=[0, 1],
+        help="Mirror 1P/2P arrow presses onto MARQ1..4 in direct_lights modes (0 or 1)",
+    )
     p_set.add_argument("--mode", help="Input mode name or number (0..7)")
     p_set.add_argument("--save", action="store_true", help="Persist changes to RP2040 flash")
     p_set.add_argument("--reboot", action="store_true", help="Reboot immediately if input mode changed")
@@ -819,6 +840,7 @@ def main() -> int:
                 swap_pad_lights=args.swap,
                 debounce_press_ms=args.debounce_press,
                 debounce_release_ms=args.debounce_release,
+                direct_marquee_lights=args.direct_marquee,
                 save_flash=save_flag,
                 reboot_on_mode_change=args.reboot,
             )
