@@ -13,7 +13,7 @@
 #define BROKEIO_CTL_REPORT_SIZE    64u
 #define BROKEIO_CTL_PROTO_VERSION  1u
 #define BROKEIO_FW_VER_MAJOR       2u
-#define BROKEIO_FW_VER_MINOR       2u
+#define BROKEIO_FW_VER_MINOR       3u
 #define BROKEIO_FW_VER_PATCH       0u
 
 #define BROKEIO_BCD_DEVICE_LO      (((BROKEIO_FW_VER_MINOR & 0x0Fu) << 4) | (BROKEIO_FW_VER_PATCH & 0x0Fu))
@@ -56,8 +56,9 @@ typedef struct __attribute__((packed)) {
     uint8_t  swap_pad_lights;     // 9:      0 or 1
     uint8_t  debounce_press_ms;   // 10:     0..MAX_DEBOUNCE_MS
     uint8_t  debounce_release_ms; // 11:     0..MAX_DEBOUNCE_MS
-    uint8_t  status_flags;        // 12:     BROKEIO_STATUS_* bitmask
-    uint8_t  reserved0[3];        // 13..15: 0
+    uint8_t  status_flags;          // 12:     BROKEIO_STATUS_* bitmask
+    uint8_t  direct_marquee_lights; // 13:     0 or 1
+    uint8_t  reserved0[2];          // 14..15: 0
     uint32_t raw_mux[4];          // 16..31: raw sensor bits for mux 0..3
     uint32_t db_mux[4];           // 32..47: per-sensor debounced bits for mux 0..3
     uint32_t global_raw;          // 48..51: raw bits for MUX_GLOBAL

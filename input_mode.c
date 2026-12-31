@@ -18,7 +18,8 @@ static void set_default_config(mutable_config_t* cfg) {
     cfg->swap_pad_lights = 0;
     cfg->debounce_press_ms = DEBOUNCE_PRESS_TIME;
     cfg->debounce_release_ms = DEBOUNCE_RELEASE_TIME;
-    cfg->reserved = 0;
+    cfg->direct_marquee_lights = 0;
+    memset(cfg->reserved, 0, sizeof(cfg->reserved));
 }
 
 static void sanitize_config(mutable_config_t* cfg) {
@@ -32,7 +33,9 @@ static void sanitize_config(mutable_config_t* cfg) {
         cfg->debounce_press_ms = DEBOUNCE_PRESS_TIME;
     if (cfg->debounce_release_ms > MAX_DEBOUNCE_MS)
         cfg->debounce_release_ms = DEBOUNCE_RELEASE_TIME;
-    cfg->reserved = 0;
+    if (cfg->direct_marquee_lights > 1)
+        cfg->direct_marquee_lights = 0;
+    memset(cfg->reserved, 0, sizeof(cfg->reserved));
 }
 
 mutable_config_t* load_config() {

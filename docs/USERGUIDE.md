@@ -94,6 +94,7 @@ When the brokeIO is running in **Gamepad (DInput)** mode on Linux (with read/wri
 - **Check status & config:** `python3 tools/brokeio_ctl.py status` (add `--json` for scripts)
 - **Live-tune debounce:** `python3 tools/brokeio_ctl.py set --debounce-press 5 --debounce-release 15 --save` (omit `--save` to test in RAM before writing flash)
 - **Toggle 1P/2P pad light swap & verify:** `python3 tools/brokeio_ctl.py set --swap 1 --save` followed by `python3 tools/brokeio_ctl.py sweep`
+- **Toggle reactive pre-game marquee lights:** `python3 tools/brokeio_ctl.py set --direct-marquee 1 --save` (mirrors `1P OR 2P` arrow presses onto `MARQ1..4` until the game sends its first lights report)
 - **40-sensor diagnostic viewer:** `python3 tools/brokeio_ctl.py sensors` (displays all 4 individual sensors per panel in real time without leaving Gamepad mode)
 - **40-sensor health & glitch telemetry:** `python3 tools/brokeio_ctl.py stats` (shows per-sensor debounced hit counts, filtered sub-debounce glitches, loop min/max timing, and USB reset counts; add `--reset` to clear)
 - **Restore step-reactive direct lights:** `python3 tools/brokeio_ctl.py lights --direct`
@@ -113,6 +114,9 @@ If nothing is happening, make sure you are on the correct mode for your system.
 
 **1P and 2P pad lights are swapped for ITG dedicabs**
 Enter config mode, then press the 1P and 2P up panels simultaneously. The pad lights will turn on in order from 1P Left all the way to 2P Right (`1P Left → 1P Down → 1P Up → 1P Right → 2P Left → 2P Down → 2P Up → 2P Right`) to confirm the current orientation. This swaps the 1P and 2P pad lights for LXIO and gamepad modes (PIUIO mode should not have the lights swapped). Repeat this process to swap back.
+
+**Reactive marquee lights before the game starts (ITG dedicabs)**
+Enter config mode, then press the 1P and 2P down panels simultaneously. The 4 marquee lights play a 600 ms confirmation animation — filling `MARQ1 → MARQ1..4` when enabled, or draining `MARQ1..4 → dark` when disabled. When enabled, pressing either player's `Left`, `Down`, `Up`, or `Right` panel lights `MARQ1`, `MARQ2`, `MARQ3`, or `MARQ4` (`1P OR 2P`) while in `direct_lights` modes until the host game takes over light control. Repeat this combo (or use `brokeio_ctl.py set --direct-marquee 0|1 --save`) to toggle.
 
 ## FAQ/Notes
 

@@ -24,10 +24,15 @@ typedef struct __attribute__((packed)) {
     // For ITG dedicabs; swap 1P and 2P lights in non-PIUIO modes.
     uint8_t  swap_pad_lights;     // byte 4
     // Runtime-configurable debounce times in milliseconds (0..MAX_DEBOUNCE_MS).
-    uint8_t  debounce_press_ms;   // byte 5
-    uint8_t  debounce_release_ms; // byte 6
-    uint8_t  reserved;            // byte 7
+    uint8_t  debounce_press_ms;     // byte 5
+    uint8_t  debounce_release_ms;   // byte 6
+    // In direct_lights modes, mirror 1P/2P arrow presses onto MARQ1..4 until host takes over.
+    uint8_t  direct_marquee_lights; // byte 7 (0 = off, 1 = on)
+    uint8_t  reserved[8];           // bytes 8..15 (reserved for future settings, zero-padded)
 } mutable_config_t;
+
+_Static_assert(sizeof(mutable_config_t) == 16u,
+               "mutable_config_t must be 16 bytes");
 
 extern mutable_config_t config;
 extern bool config_loaded;
